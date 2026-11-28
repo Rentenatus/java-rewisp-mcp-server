@@ -1,7 +1,7 @@
 # Roadmap & next steps
 
 **Version:** 1.1.2
-**Last updated:** 2026-11-23
+**Last updated:** 2026-11-28
 **Status:** stabilization phase — review completed, implementation per [REVIEW-PLAN.md](REVIEW-PLAN.md)
 
 ---
@@ -72,6 +72,13 @@ The tools `find_unused_code`, `find_unreachable_code`, `find_deprecated_usages` 
 ---
 
 ## Changelog
+
+### 2026-11-28
+- AP-4.19 — fixes from the 2026-11-28 live session (BUGS N43–N45, registered and closed in `BUGS.md`, plan row 4.19 in REVIEW-PLAN):
+  - **N43:** `add_method`/`add_field`/`replace_method_body` wrote the method but not the import when the simple name was unattributed (RAW project, no classpath) — `maybeAddImport(fqn)` (= onlyIfReferenced) silently dropped it. Now `maybeAddImport(fqn, false)` in `AddMethodRecipe`/`AddFieldRecipe`/`ReplaceMethodBodyRecipe`, matching `AddAnnotationRecipe`/`RewriteSignatureRecipe`. Regression test: `EditAutoImportLiveReproTest` (driver-level, RAW project).
+  - **N44:** nested types were reported as `UNRESOLVED_TYPES` although in scope; `TypeLookup.allNamesBySimpleName` now indexes nested types (dot-separated `a.Outer.Inner`), `AutoImportResolver` uses it for lookup and import validation (`TypeLookup.find`), and nested types of the target class count as in scope (no import needed).
+  - **N45 (doc-only):** `search_source` stays literal by design (tool schema already said "plain text, not a regex"); API-REFERENCE now states it as well.
+  - Verified live against the rebuilt standalone JAR in a sandbox project: import inserted, nested-type body accepted, unknown types still blocked, external `javac` green. Full `build.ps1 test` green (0 failures).
 
 ### 2026-11-23
 - Version set to **1.1.2** (root `pom.xml` + parent references in `src_rewisp`/`src_mcp`; `version.properties` follows via `${project.version}`).
