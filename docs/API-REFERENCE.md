@@ -54,7 +54,7 @@ of an AI agent working with the server:
 | `inspect_field` | field detail |
 | `get_file_content` | file content from the snapshot (without line numbers and fingerprint) |
 | `get_element_position` | exact position (file, line, column) of an element |
-| `search_source` | text search in the source |
+| `search_source` | text search in the source (plain text, **not** a regex — alternations like `TODO\|FIXME` match literally and yield no results; search terms separately) |
 | `find_references` | all references to a symbol (class/method/field) |
 | `find_implementations` | implementations of an interface |
 | `get_type_hierarchy` | inheritance hierarchy of a class |

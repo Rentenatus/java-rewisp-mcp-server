@@ -2,7 +2,8 @@
 
 > Only open, unresolved issues. Fixed bugs are not tracked here;
 > they are recorded in the commit messages and the corresponding regression tests.
-> Last updated: 2026-11-23 (N18/N20 closed with the AP-0.5/5.4 tests; many N-items are
+> Last updated: 2026-11-28 (N43–N45 registered from the 2026-11-28 live session, ticket
+> files in [`bugs/`](bugs/); N18/N20 closed with the AP-0.5/5.4 tests; many N-items are
 > already implemented via the AP packages in REVIEW-PLAN — full reconciliation pending).
 > Originally: 2026-10-25 after static code review (not
 > executed/reproduced — line references checked, behavior not).
@@ -77,6 +78,14 @@ BT=build package and tests).
 | N42 ✅ | **FIXED 2026-11-20 (found in the tictactoe live test):** `find_references` shows the owner as `?` for occurrences in the type header (`class A implements Stone`, `extends`, annotations on the type) (`ReferenceFinder.ownerOf` finds no enclosing member). Fix: `ownerOf` remembers the first enclosing type while ascending and reports `declaration of A`; `?` only if no type is found either | `DefaultRewispDriverTest.referenceInTheTypeHeaderNamesTheDeclaringType` | done |
 
 Bug #14 has new facets (RT:P-10, RD:R-09): a fix must also defer watcher, registry and backup cleanup, and a harmless read-only call can eject the project from the manager via a failed auto-reload. Bug #16 additionally concerns the duplicate check (ED:E-16). Bug #11 has additions (ED:E-19: type parameters like `T` and nested types are reported as unresolved).
+
+### New from the 2026-11-28 live session (ticket files in [`bugs/`](bugs/))
+
+| No. | Finding | Reference | Plan |
+|-----|---------|-----------|------|
+| N43 | `add_method`: body uses types from another package of the project — the edit succeeds but the **imports are not inserted** (code does not compile; only visible at external `javac`) | ED:E-19, BUGS:#11 | [`bugs/2026-11-28-add-method-auto-import-not-inserted.md`](bugs/2026-11-28-add-method-auto-import-not-inserted.md) — repro test against current build first, then fix or close as not reproducible |
+| N44 | `replace_method_body`: nested types of the target class (e.g. `record CandidateResult(...)`) are reported as `UNRESOLVED_TYPES` although they are in scope; the manual `imports` FQN `a.Outer.Inner` is also rejected ("not a project type") — `AutoImportResolver`/`TypeLookup` index only top-level types | ED:E-19, BUGS:#11 | [`bugs/2026-11-28-replace-method-body-nested-types-unresolved.md`](bugs/2026-11-28-replace-method-body-nested-types-unresolved.md) — red-first test, then index nested types + same-class scope in the resolver |
+| N45 ✅ | `search_source` matches literally, not as regex — alternations like `TODO\|FIXME` silently return "No results". **Decided 2026-11-28: behavior stays literal** (already stated in the tool schema, `SearchSourceTool`: "plain text, not a regex"); only the API-REFERENCE was missing the note — fixed there | RD:R-17 | [`bugs/2026-11-28-search-source-is-literal-not-regex.md`](bugs/2026-11-28-search-source-is-literal-not-regex.md) — doc-only, done |
 
 ---
 
