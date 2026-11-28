@@ -377,4 +377,102 @@ class AutoImportResolverTest {
                 "Color ist über den Wildcard-Import auflösbar, got: " + result.unresolvedTypes());
         mgr.remove(entry.name());
     }
+
+    // --- N44 (2026-11-28 live session): nested types ---
+
+    @Test
+    void nestedTypeOfTargetClassIsInScope() throws Exception {
+        // A nested type of the target class is in scope without an import
+        // (Java semantics) and must NOT be reported as UNRESOLVED_TYPES.
+        Path src = tempDir.resolve("src");
+        Files.createDirectories(src.resolve("app"));
+        Files.writeString(src.resolve("app/Runner.java"), """
+            package app;
+            public class Runner {
+                public record CandidateResult(String name) {}
+                public record Selection(CandidateResult winner) {}
+            }
+            """);
+
+        ProjectManager mgr = new ProjectManager();
+        ProjectEntry entry = mgr.load(src.toString(), null, null, true, true);
+        CtType<?> runner = entry.model().getAllTypes().stream()
+                .filter(t -> t.getSimpleName().equals("Runner"))
+                .findFirst().orElseThrow();
+
+        AutoImportResolver resolver = new AutoImportResolver();
+        var result = resolver.resolve(entry, runner,
+                "CandidateResult r = new CandidateResult(\"x\"); Selection s = new Selection(r);");
+
+        assertTrue(result.unresolvedTypes().isEmpty(),
+                "nested types of the target class are in scope, got unresolved: " + result.unresolvedTypes());
+        assertFalse(result.importsToAdd().stream().anyMatch(i -> i.contains("CandidateResult")),
+                "no import needed for in-scope nested types, got: " + result.importsToAdd());
+        mgr.remove(entry.name());
+    }
+
+    @Test
+    void manualImportNestedTypeFqnAccepted() throws Exception {
+        // imports=["app.Runner.CandidateResult"] must be accepted as a valid
+        // project type (TypeLookup.find understands a.Outer.Inner), not rejected
+        // with "not a project type or loadable JDK class".
+        Path src = tempDir.resolve("src");
+        Files.createDirectories(src.resolve("app"));
+        Files.writeString(src.resolve("app/Runner.java"), """
+            package app;
+            public class Runner {
+                public record CandidateResult(String name) {}
+            }
+            """);
+
+        ProjectManager mgr = new ProjectManager();
+        ProjectEntry entry = mgr.load(src.toString(), null, null, true, true);
+        CtType<?> runner = entry.model().getAllTypes().stream()
+                .filter(t -> t.getSimpleName().equals("Runner"))
+                .findFirst().orElseThrow();
+
+        AutoImportResolver resolver = new AutoImportResolver();
+        var result = resolver.resolve(entry, runner,
+                "CandidateResult r = new CandidateResult(\"x\");",
+                java.util.List.of("app.Runner.CandidateResult"));
+
+        assertTrue(result.unresolvedTypes().isEmpty(),
+                "nested-type FQN via imports param must resolve, got unresolved: " + result.unresolvedTypes());
+        mgr.remove(entry.name());
+    }
+
+    @Test
+    void nestedTypeOfOtherClassYieldsImport() throws Exception {
+        // A nested type of ANOTHER class needs an import of its FQN
+        // (model.Holder.Inner) — the resolver must find nested types by simple
+        // name, not only top-level types.
+        Path src = tempDir.resolve("src");
+        Files.createDirectories(src.resolve("app"));
+        Files.createDirectories(src.resolve("model"));
+        Files.writeString(src.resolve("app/Runner.java"), """
+            package app;
+            public class Runner {}
+            """);
+        Files.writeString(src.resolve("model/Holder.java"), """
+            package model;
+            public class Holder {
+                public static class Inner {}
+            }
+            """);
+
+        ProjectManager mgr = new ProjectManager();
+        ProjectEntry entry = mgr.load(src.toString(), null, null, true, true);
+        CtType<?> runner = entry.model().getAllTypes().stream()
+                .filter(t -> t.getSimpleName().equals("Runner"))
+                .findFirst().orElseThrow();
+
+        AutoImportResolver resolver = new AutoImportResolver();
+        var result = resolver.resolve(entry, runner, "Inner i = new Inner();");
+
+        assertTrue(result.unresolvedTypes().isEmpty(),
+                "nested type of another class must resolve, got unresolved: " + result.unresolvedTypes());
+        assertTrue(result.importsToAdd().contains("model.Holder.Inner"),
+                "import of the nested FQN expected, got: " + result.importsToAdd());
+        mgr.remove(entry.name());
+    }
 }

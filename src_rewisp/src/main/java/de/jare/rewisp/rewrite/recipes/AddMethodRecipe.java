@@ -114,9 +114,11 @@ public class AddMethodRecipe extends Recipe {
                 }
 
                 // Imports explizit an der CU registrieren (Template-.imports() allein
-                // reicht nicht, wenn der Typ ohne Classpath nicht attribuiert werden kann)
+                // reicht nicht, wenn der Typ ohne Classpath nicht attribuiert werden kann).
+                // maybeAddImport(fqn) = onlyIfReferenced=true wuerde den Import unterschlagen,
+                // sobald der Simple Name im RAW-Projekt unattribuiert ist (N43) — daher false.
                 for (String fqn : splitImports()) {
-                    maybeAddImport(fqn);
+                    maybeAddImport(fqn, false);
                 }
 
                 boolean isInterface = enclosing.getKind() == J.ClassDeclaration.Kind.Type.Interface;

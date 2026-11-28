@@ -104,8 +104,10 @@ public class ReplaceMethodBodyRecipe extends Recipe {
                     return m; // abstrakt/interface — Tool validiert das vorab
                 }
 
+                // maybeAddImport(fqn) = onlyIfReferenced=true wuerde den Import unterschlagen,
+                // sobald der Simple Name im RAW-Projekt unattribuiert ist (N43) — daher false.
                 for (String fqn : splitImports()) {
-                    maybeAddImport(fqn);
+                    maybeAddImport(fqn, false);
                 }
 
                 JavaTemplate.Builder builder = JavaTemplate.builder(normalizedBody());

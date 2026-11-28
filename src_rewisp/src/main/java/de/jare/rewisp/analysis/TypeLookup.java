@@ -73,6 +73,9 @@ public final class TypeLookup {
     private static final Map<CtModel, Map<String, List<String>>> SIMPLE_INDEXES =
             Collections.synchronizedMap(new WeakHashMap<>());
 
+    private static final Map<CtModel, Map<String, List<String>>> ALL_SIMPLE_INDEXES =
+            Collections.synchronizedMap(new WeakHashMap<>());
+
     private static CtType<?> topLevel(CtModel model, String qualifiedName) {
         return INDEXES.computeIfAbsent(model, m -> {
             Map<String, CtType<?>> index = new HashMap<>();
@@ -96,6 +99,21 @@ public final class TypeLookup {
             Map<String, List<String>> bySimple = new HashMap<>();
             for (CtType<?> t : INDEXES.get(m).values()) {
                 bySimple.computeIfAbsent(t.getSimpleName(), k -> new ArrayList<>()).add(t.getQualifiedName());
+            }
+            return bySimple;
+        }).getOrDefault(simpleName, List.of()));
+    }
+
+    /** Qualified names of all named types (top-level AND nested, dot-separated) with this simple name. */
+    public static List<String> allNamesBySimpleName(CtModel model, String simpleName) {
+        if (model == null) return List.of();
+        return Collections.unmodifiableList(ALL_SIMPLE_INDEXES.computeIfAbsent(model, m -> {
+            Map<String, List<String>> bySimple = new HashMap<>();
+            for (CtType<?> t : allTypes(m)) {
+                // getQualifiedName() liefert bei Nested Types das Binary-Format
+                // (a.Outer$Inner) — fuer Import-Anweisungen brauchen wir a.Outer.Inner.
+                bySimple.computeIfAbsent(t.getSimpleName(), k -> new ArrayList<>())
+                        .add(t.getQualifiedName().replace('$', '.'));
             }
             return bySimple;
         }).getOrDefault(simpleName, List.of()));

@@ -135,6 +135,7 @@ Common pattern: the edit path knows three truths (disk, EditManager buffer, snap
 | 4.16 ✅ | **DONE 2026-10-26** `TypeErasureChecker`: qualified names, bound erasure | ED:E-28 | S | — |
 | 4.17 ✅ | **DONE 2026-10-26** (`RewriteSignatureUnchangedTest`) `RewriteSignatureTool`: normalize the "unchanged" comparison | ED:E-27 | S | — |
 | 4.18 ✅ | **DONE 2026-10-26** (`SourceCodeUtilsInsertImportsTest`) `insertImports` with header comments before `package` | ED:E-24 | S | — |
+| 4.19 ✅ | **DONE 2026-11-28** (live tickets N43/N44, red-first: `EditAutoImportLiveReproTest` + 3 new `AutoImportResolverTest` cases). **N43:** `AddMethodRecipe`/`AddFieldRecipe`/`ReplaceMethodBodyRecipe` used `maybeAddImport(fqn)` (= onlyIfReferenced) which silently drops the import when the simple name is unattributed (RAW project, no classpath) — now `maybeAddImport(fqn, false)` like `AddAnnotationRecipe`/`RewriteSignatureRecipe`. **N44:** `TypeLookup.allNamesBySimpleName` indexes nested types too (dot-separated FQN), `AutoImportResolver.findInProject` uses it, `isValidImport` accepts `a.Outer.Inner` via `TypeLookup.find`, nested types of the target class count as in scope (no import, no `UNRESOLVED_TYPES`) | BUGS:N43, N44, ED:E-19 | M | 4.14 |
 
 ## Phase 5 — Lifecycle, loading, Lombok, build, configuration
 

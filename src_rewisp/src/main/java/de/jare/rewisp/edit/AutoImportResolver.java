@@ -144,6 +144,10 @@ public class AutoImportResolver {
             // Check if it's the target class itself
             if (targetClass != null && targetClass.getSimpleName().equals(simpleName)) continue;
 
+            // Nested types of the target class (or its enclosing types) are in
+            // scope without an import (Java scoping) — skip them.
+            if (targetClass != null && isNestedInScope(targetClass, simpleName)) continue;
+
             // Manual import override: if the agent supplied a FQN whose simple
             // name matches, validate it (project type or loadable JDK class)
             // and treat it as resolved. This disambiguates types like
@@ -207,12 +211,20 @@ public class AutoImportResolver {
      * inject a non-existent import that would break compilation.
      */
     private boolean isValidImport(ProjectEntry entry, String fqn, ProjectClassLoader loader) {
-        // Check project types first
-        if (entry.model() != null && TypeLookup.topLevelNames(entry.model()).contains(fqn)) {
+        // Check project types first, incl. nested types (TypeLookup.find accepts a.Outer.Inner)
+        if (entry.model() != null && TypeLookup.find(entry.model(), fqn) != null) {
             return true;
         }
         // Check if it's a loadable JDK class
         return loader.canLoad(fqn);
+    }
+
+    /** {@code true} when {@code simpleName} is a nested type of {@code target} or one of its enclosing types. */
+    private static boolean isNestedInScope(CtType<?> target, String simpleName) {
+        for (CtType<?> t = target; t != null; t = t.getDeclaringType()) {
+            if (t.getNestedType(simpleName) != null) return true;
+        }
+        return false;
     }
 
     /**
@@ -531,6 +543,7 @@ public class AutoImportResolver {
     }
 
     private List<String> findInProject(ProjectEntry entry, String simpleName) {
-        return new ArrayList<>(TypeLookup.topLevelNamesBySimpleName(entry.model(), simpleName));
+        // All named types, incl. nested ones (importable as a.Outer.Inner)
+        return new ArrayList<>(TypeLookup.allNamesBySimpleName(entry.model(), simpleName));
     }
 }
