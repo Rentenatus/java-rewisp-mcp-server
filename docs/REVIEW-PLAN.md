@@ -1,4 +1,4 @@
-# Review Plan — rewisp 1.1.2
+# Review Plan — rewisp 1.1.3
 
 **Created:** 2026-10-25 · **Basis:** static code review (no build, no test runs — see "Limitations")
 **Detail reports:** [`docs/review/`](review/) · **Bug overview:** [BUGS.md](BUGS.md)

@@ -1,6 +1,6 @@
 # Review root package (de.jare.rewisp.*), pom.xml, application.yaml, version.properties
 
-> **Historical review status 2026-10-25 (note from 2026-11-23):** since the module split (2026-11-18), `JavaMcpServer` and the tools live in `src_mcp`, the backend in `src_rewisp`; the root `pom.xml` is now a parent POM. Current version: **1.1.2**. Current state: [../ARCHITEKTUR.md](../ARCHITEKTUR.md) (sections "Package overview" and "Module boundary").
+> **Historical review status 2026-10-25 (note from 2026-11-23):** since the module split (2026-11-18), `JavaMcpServer` and the tools live in `src_mcp`, the backend in `src_rewisp`; the root `pom.xml` is now a parent POM. Current version: **1.1.3**. Current state: [../ARCHITEKTUR.md](../ARCHITEKTUR.md) (sections "Package overview" and "Module boundary").
 
 Scope read completely: BuildDetector, JavaMcpServer, JdkClasspathResolver, LombokDelomboker, LombokDetector, LombokMemberPredictor, ProjectLoader, ProjectManager, VersionLoader, pom.xml, application.yaml, version.properties. Additionally for evidence: ProjectCleanupHelper, ProjectBuildHelpers.createLauncher, MavenBuildResolver (head), WorkspaceRegistry (allowlist), YamlRecipeRegistry, UnloadJavaProjectTool, docs/API-REFERENCE.md, README.md, BUGS.md (Bug #14 not reported again).
 
@@ -25,7 +25,7 @@ Docs cross-check: docs/API-REFERENCE.md (8/10/13/4 = 35) matches the code exactl
 
 | Source | Value | Finding |
 |---|---|---|
-| pom.xml `<version>` | 2.0.0 | reference (value at review time; current version is 1.1.2) |
+| pom.xml `<version>` | 2.0.0 | reference (value at review time; current version is 1.1.3) |
 | version.properties | `app.version=${project.version}` | pom filters exactly this file (resources, lines 96-111) -> 2.0.0; VersionLoader reads it. OK |
 | README.md:10 | 2.0.0, "Requires: Java 17+" | version OK, Java statement wrong (C-01) |
 | docs/API-REFERENCE.md:2 | 2.0.0 | OK |

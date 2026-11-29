@@ -1,6 +1,6 @@
 # Roadmap & next steps
 
-**Version:** 1.1.2
+**Version:** 1.1.3
 **Last updated:** 2026-11-28
 **Status:** stabilization phase — review completed, implementation per [REVIEW-PLAN.md](REVIEW-PLAN.md)
 
@@ -72,6 +72,10 @@ The tools `find_unused_code`, `find_unreachable_code`, `find_deprecated_usages` 
 ---
 
 ## Changelog
+
+### 2026-11-29
+- Version set to **1.1.3** (root `pom.xml` + parent references in `src_rewisp`/`src_mcp`; `version.properties` follows via `${project.version}`; current-version headers updated in README, API-REFERENCE, ARCHITEKTUR, REVIEW-PLAN, ROADMAP and `docs/review/RT-root-build-config.md`).
+- `list_loaded_projects` (status) now also prints the MCP server version (`**MCP Server Version:** …`), same line as `check_project_dirty`/`project_refresh_build` already do; regression test `ListLoadedProjectsVersionTest` (2 tests).
 
 ### 2026-11-28
 - AP-4.19 — fixes from the 2026-11-28 live session (BUGS N43–N45, registered and closed in `BUGS.md`, plan row 4.19 in REVIEW-PLAN):

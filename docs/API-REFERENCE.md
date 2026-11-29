@@ -1,6 +1,6 @@
 # API reference — rewisp
 
-**Version:** 1.1.2
+**Version:** 1.1.3
 **Last updated:** 2026-11-23 (tool inventory 38 checked against `JavaMcpServer.start()`, unchanged; previously checked against the code on 2026-10-25, deviations at the end)
 **Tools:** 38 MCP tools
 

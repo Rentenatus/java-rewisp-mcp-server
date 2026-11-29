@@ -32,6 +32,7 @@ import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 
 import de.jare.rewisp.ProjectManager;
+import de.jare.rewisp.VersionLoader;
 
 import java.util.List;
 import java.util.Map;
@@ -62,7 +63,7 @@ public class ListLoadedProjectsTool extends BaseProjectTool {
 /**
  * Returns the description of this tool.
  */
-    @Override protected String toolDescription() { return "[SPOON] Lists all Java projects currently loaded in memory."; }
+    @Override protected String toolDescription() { return "[SPOON] Lists all Java projects currently loaded in memory, including the MCP server version."; }
 /**
  * Returns the input schema properties for this tool.
  */
@@ -78,11 +79,12 @@ public class ListLoadedProjectsTool extends BaseProjectTool {
     @Override
     public CallToolResult doHandle(McpSyncServerExchange exchange, CallToolRequest request) {
         var projects = driver.listProjects();
+        String header = "# Loaded Projects\n\n**MCP Server Version:** " + VersionLoader.getVersion() + "\n\n";
         if (projects.isEmpty()) {
-            return ok("# Loaded Projects\n\n_No projects loaded._");
+            return ok(header + "_No projects loaded._");
         }
 
-        StringBuilder sb = new StringBuilder("# Loaded Projects\n\n");
+        StringBuilder sb = new StringBuilder(header);
         for (var p : projects) {
             String types = p.modelReleased() ? "model released (rebuilt on access)" : String.valueOf(p.types());
             sb.append("- **").append(p.name()).append("**");

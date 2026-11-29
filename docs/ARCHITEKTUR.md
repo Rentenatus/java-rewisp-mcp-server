@@ -1,6 +1,6 @@
 # Architecture documentation — rewisp
 
-**Version:** 1.1.2
+**Version:** 1.1.3
 **Last updated:** 2026-11-23 (package overview adjusted to the module split `src_rewisp`/`src_mcp`; previously 2026-10-25 review against the code, see [REVIEW-PLAN.md](REVIEW-PLAN.md))
 **Status:** actual state documented; deviations from the target state are named in the section "Target vs. actual".
 

@@ -7,7 +7,7 @@ queries instead of guessing, AST-backed edits instead of regex surgery. It
 speaks the Model Context Protocol over stdio and is designed to run as a
 subprocess of an MCP client.
 
-- **Version:** 1.1.2 · **License:** MIT · **Requires:** Java 21 (the build targets Java 21)
+- **Version:** 1.1.3 · **License:** MIT · **Requires:** Java 21 (the build targets Java 21)
 - **Stack:** Java, Spoon (analysis), OpenRewrite (edits), MCP Java SDK
 - **State:** active development; known gaps are tracked in [`docs/BUGS.md`](docs/BUGS.md),
   the work plan from the 2026-10-25 review is in [`docs/REVIEW-PLAN.md`](docs/REVIEW-PLAN.md)
