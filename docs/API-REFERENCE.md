@@ -34,7 +34,7 @@ of an AI agent working with the server:
 
 | Tool | Description |
 |------|-------------|
-| `load_java_project` | load project (path, Git URL, archive); auto-delombok |
+| `load_java_project` | load project (local path — Windows, MSYS/POSIX `/c/...` and `file:` URI —, Git URL, archive); auto-delombok |
 | `list_loaded_projects` | list loaded projects |
 | `unload_java_project` | unload project |
 | `reload_java_project` | reload project (after external changes) |

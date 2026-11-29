@@ -103,6 +103,20 @@ public class ProjectLoader {
 /**
  * Resolves a source string (Git URL, local path, file:// URI, or archive) to a local project directory.
  */
+    /**
+     * Maps an MSYS/POSIX drive path ({@code /c/...}) on Windows to {@code C:\...} (N46);
+     * returns the input unchanged on other platforms or when the pattern does not match.
+     */
+    static String toWindowsDrivePath(String source) {
+        if (source != null && source.length() > 2 && source.charAt(0) == '/' && source.charAt(2) == '/'
+                && Character.isLetter(source.charAt(1))
+                && FileSystems.getDefault().getSeparator().equals("\\")) {
+            return Character.toUpperCase(source.charAt(1)) + ":"
+                    + source.substring(2).replace('/', '\\');
+        }
+        return source;
+    }
+
     public Path resolveSource(String source) throws ProjectLoadException {
         if (source == null || source.isBlank())
             throw new ProjectLoadException(ErrorType.INVALID_PARAMS, "source is required");
@@ -125,7 +139,8 @@ public class ProjectLoader {
                 throw new ProjectLoadException(ErrorType.INVALID_PARAMS, "Invalid file URI: " + source);
             }
         } else {
-            localPath = Path.of(source).normalize().toAbsolutePath();
+            // N46: MSYS/POSIX-Drive-Pfad (/c/...) auf Windows nativ akzeptieren
+            localPath = Path.of(toWindowsDrivePath(source)).normalize().toAbsolutePath();
         }
         if (!Files.exists(localPath))
             throw new ProjectLoadException(ErrorType.FILE_NOT_FOUND, "Path not found: " + localPath);
