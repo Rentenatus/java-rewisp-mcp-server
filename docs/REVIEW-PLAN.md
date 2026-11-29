@@ -240,7 +240,7 @@ Rule: before deleting, grep across `src/main` **and** `src/test`; tests that onl
 
 | AP | Title | Findings | Size | Depends |
 |----|-------|----------|------|---------|
-| 10.1 | `typecheck_project` tool (compile/typecheck against the project classpath, reuse the edit compile validation) + `checks:` note in read-tool outputs ("parsed (Spoon), not typechecked") | BUGS:N47 | M | 3.x |
+| 10.1 ✅ | **DONE 2026-11-28** (`TypecheckProjectTest` 3 cases, red-first; server smoke test green with 38 tools). New `typecheck_project` tool: full Spoon build of the effective Rewrite state against the project classpath (reuses `SpoonModelService.build`, same as the pre-write validation), read-only, all problems reported; `typechecked=false` + note for no-classpath/RAW. `inspect_class`/`inspect_method`/`inspect_field` output a "Checks: parsed (Spoon AST) — not typechecked" hint | BUGS:N47 | M | 3.x |
 | 10.2 | Snapshot refresh on detected external changes with safe fallback (failed refresh must not eject the project, bug #14) + staleness hint in read outputs | BUGS:N48, #15 | M | 2.x |
 | 10.3 | `check_project_dirty` compares against the **load snapshot** (not the rolling previous state) and labels the baseline in the output | BUGS:N49 | S | 2.x |
 | 10.4 | `resolveSource`: accept MSYS/POSIX paths (`/c/...`) natively on Windows (map to `C:\...`) | BUGS:N46 | S | 5.1 |

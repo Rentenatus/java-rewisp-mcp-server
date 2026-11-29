@@ -49,7 +49,7 @@ One rule drives everything: **read with Spoon, write with OpenRewrite.**
    └────────────────────────────────────────────┘
 ```
 
-**Two modules.** `src_rewisp` (rewisp-core) is the backend — Spoon, OpenRewrite, snapshot, build resolution — with no MCP libraries on its classpath (enforced by the compiler and `SourceHygieneTest`). `src_mcp` (rewisp-mcp) is the thin MCP adapter: `JavaMcpServer` plus the 37 tool classes, packaged as the fat JAR. The backend can also be used directly from plain Java — no MCP, no stdio — via the `RewispDriver` interface (`de.jare.rewisp.api.RewispDriver`, e.g. `new DefaultRewispDriver(new ProjectManager())`); the MCP tools are just argument parsing and rendering around it. Details: [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md).
+**Two modules.** `src_rewisp` (rewisp-core) is the backend — Spoon, OpenRewrite, snapshot, build resolution — with no MCP libraries on its classpath (enforced by the compiler and `SourceHygieneTest`). `src_mcp` (rewisp-mcp) is the thin MCP adapter: `JavaMcpServer` plus the 38 tool classes, packaged as the fat JAR. The backend can also be used directly from plain Java — no MCP, no stdio — via the `RewispDriver` interface (`de.jare.rewisp.api.RewispDriver`, e.g. `new DefaultRewispDriver(new ProjectManager())`); the MCP tools are just argument parsing and rendering around it. Details: [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md).
 
 Key guarantees:
 

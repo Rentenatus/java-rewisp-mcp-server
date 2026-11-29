@@ -95,6 +95,7 @@ public class InspectMethodTool extends BaseReadTool {
 
         StringBuilder sb = new StringBuilder();
         sb.append("# Method: `").append(methodName).append("` in `").append(className).append("`\n\n");
+        sb.append("> ℹ️ **Checks:** parsed (Spoon AST) — not typechecked. Run `typecheck_project` for compile errors against the project classpath.\n\n");
 
         for (var method : result.overloads()) {
             sb.append("## Signature\n\n");

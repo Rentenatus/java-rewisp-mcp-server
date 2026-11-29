@@ -277,6 +277,7 @@ public class JavaMcpServer {
                 new ProjectMetadataTool(projectManager).build(),
                 new ProjectRefreshBuildTool(projectManager).build(),
                 new CheckProjectDirtyTool(projectManager).build(),
+                new de.jare.rewisp.tools.project.TypecheckProjectTool(projectManager).build(),
                 new RebootSpoonTool(projectManager, editManager).build(),
                 // --- SPOON-Analyse (read-only) ---
                 new ListClassesTool(projectManager).build(),

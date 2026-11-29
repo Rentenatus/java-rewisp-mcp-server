@@ -1,8 +1,8 @@
 # API reference — rewisp
 
 **Version:** 1.1.2
-**Last updated:** 2026-11-23 (tool inventory 37 checked against `JavaMcpServer.start()`, unchanged; previously checked against the code on 2026-10-25, deviations at the end)
-**Tools:** 37 MCP tools
+**Last updated:** 2026-11-23 (tool inventory 38 checked against `JavaMcpServer.start()`, unchanged; previously checked against the code on 2026-10-25, deviations at the end)
+**Tools:** 38 MCP tools
 
 ---
 
@@ -30,7 +30,7 @@ of an AI agent working with the server:
 
 ---
 
-## Project lifecycle (9 tools)
+## Project lifecycle (10 tools)
 
 | Tool | Description |
 |------|-------------|
@@ -41,6 +41,7 @@ of an AI agent working with the server:
 | `project_metadata` | counters, build type, directory (no module list) |
 | `project_refresh_build` | re-resolve the build context (classpath) |
 | `check_project_dirty` | check whether the Spoon model is stale since the last edit |
+| `typecheck_project` | standalone typecheck of the effective state against the build classpath (parses ≠ compiles); read-only |
 | `reboot_spoon` | hard-reset the Spoon state |
 | `get_usage_stats` | usage statistics since server start: per tool calls, errors, run time, flat token estimate (approx. 4 characters per token); number of projects and files; effective timeouts (project lifetime, grace, build resolution) |
 

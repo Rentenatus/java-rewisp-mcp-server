@@ -523,6 +523,18 @@ public class ProjectManager {
     }
 
     /**
+     * Standalone typecheck of the effective Rewrite state (BUGS N47), reusing the edit compile
+     * validation: builds a full Spoon model with the project classpath and returns all problems.
+     */
+    public SpoonModelService.TypecheckOutcome typecheck(String nameOrAlias) {
+        ProjectEntry entry = find(nameOrAlias);
+        if (entry == null) {
+            throw new IllegalArgumentException("Unknown project: " + nameOrAlias);
+        }
+        return spoonModels.typecheck(entry);
+    }
+
+    /**
      * Resolves the source root directory for a loaded project, used by edit tools that create
      * new files (add_class, add_package).
      */

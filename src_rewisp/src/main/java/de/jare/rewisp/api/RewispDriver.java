@@ -65,6 +65,12 @@ public interface RewispDriver {
      */
     DirtyReport checkDirty(String project);
 
+    /**
+     * Standalone typecheck of the effective Rewrite state against the project classpath
+     * (BUGS N47): distinguishes "parses cleanly" from "compiles cleanly". Read-only.
+     */
+    TypecheckResult typecheckProject(String project);
+
     // ==================== Transaktionen ====================
 
     /** Starts a transaction; following edits are collected in memory until {@link #commitTransaction()}. */
@@ -306,6 +312,14 @@ public interface RewispDriver {
             return !changed.isEmpty() || !deleted.isEmpty() || !added.isEmpty();
         }
     }
+
+    /**
+     * Result of {@link #typecheckProject}. {@code typechecked=false} means only a parse-level
+     * check was possible (e.g. RAW project without classpath); {@code note} explains why.
+     * {@code problems} holds the compiler messages (file, line, symbol) when compilation fails.
+     */
+    record TypecheckResult(String project, boolean typechecked, String note, int filesChecked,
+            List<String> problems) { }
 
     /** State flags of a project. */
     record DirtyFlags(boolean buildModelDirty, boolean classpathDirty, boolean buildFilesChanged,

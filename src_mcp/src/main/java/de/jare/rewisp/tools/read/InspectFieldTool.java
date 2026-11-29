@@ -95,6 +95,7 @@ public class InspectFieldTool extends BaseReadTool {
 
         StringBuilder sb = new StringBuilder();
         sb.append("# Field: `").append(fieldName).append("` in `").append(className).append("`\n\n");
+        sb.append("> ℹ️ **Checks:** parsed (Spoon AST) — not typechecked. Run `typecheck_project` for compile errors against the project classpath.\n\n");
 
         if (withJavadoc && field.javadoc() != null) {
             sb.append("## Javadoc\n\n");

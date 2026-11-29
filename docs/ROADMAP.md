@@ -63,7 +63,7 @@ The tools `find_unused_code`, `find_unreachable_code`, `find_deprecated_usages` 
 
 | Metric | Today | Goal |
 |--------|-------|------|
-| Registered tools | 37 | 37 |
+| Registered tools | 38 | 38 |
 | `@Test` methods (statically counted) | 567 | 650+ (every bug fix with regression test) |
 | Open bugs (high priority) | see BUGS.md | 0 |
 | Dead-code findings | ≈ 50 | 0 |

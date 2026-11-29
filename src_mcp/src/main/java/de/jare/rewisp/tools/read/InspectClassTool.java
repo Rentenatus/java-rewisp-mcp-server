@@ -93,6 +93,7 @@ public class InspectClassTool extends BaseReadTool {
 
         StringBuilder sb = new StringBuilder();
         sb.append("# ").append(type.qualifiedName()).append("\n\n");
+        sb.append("> ℹ️ **Checks:** parsed (Spoon AST) — not typechecked. Run `typecheck_project` for compile errors against the project classpath.\n\n");
 
         if (type.delomboked()) {
             sb.append("> ✅ **Lombok delombok applied** (version ")

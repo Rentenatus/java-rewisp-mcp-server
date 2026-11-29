@@ -280,6 +280,63 @@ public final class SpoonModelService {
             return null;
         }
     }
+    /** Result of {@link #typecheck}: {@code typechecked} is false when only a parse-level check was possible. */
+    public record TypecheckOutcome(boolean typechecked, String note, int filesChecked, List<String> problems) {}
+
+    /** System property {@code typecheck.maxSources}: above this many sources the typecheck is skipped (default 3000). */
+    public static final String TYPECHECK_MAX_SOURCES_PROPERTY = "typecheck.maxSources";
+
+    /**
+     * Standalone typecheck of the effective Rewrite state (BUGS N47): builds a full Spoon model
+     * with the project classpath, exactly like the pre-write validation, but reports ALL problems
+     * instead of only blocking edits. Does not touch {@code pending}.
+     *
+     * @return problems as text lines (empty when the project compiles); {@code typechecked=false}
+     *         when the project has no classpath (RAW/noClasspath — parse errors are still reported)
+     */
+    public synchronized TypecheckOutcome typecheck(ProjectEntry entry) {
+        if (entry == null || entry.launcher() == null) {
+            return new TypecheckOutcome(false, "no Spoon launcher — nothing to typecheck against", 0, List.of());
+        }
+        try {
+            ProjectState state = rewriteState.state(entry.name());
+            var eff = state == null ? null : rewriteState.effectiveSnapshot(entry);
+            if (eff == null) {
+                return new TypecheckOutcome(false, "no effective snapshot", 0, List.of());
+            }
+            Map<Path, String> contents = new LinkedHashMap<>();
+            eff.files().forEach((p, f) -> contents.put(p, f.content()));
+            int maxSources = Integer.getInteger(TYPECHECK_MAX_SOURCES_PROPERTY, 3000);
+            if (contents.size() > maxSources) {
+                return new TypecheckOutcome(false, "skipped: " + contents.size() + " sources exceed -D"
+                        + TYPECHECK_MAX_SOURCES_PROPERTY + "=" + maxSources, contents.size(), List.of());
+            }
+            boolean noCp = entry.launcher().getEnvironment().getNoClasspath();
+            String parseOnlyNote = noCp
+                    ? "noClasspath mode (RAW project): parse-only, type errors are NOT detected" : null;
+            build(entry, state, contents);
+            return new TypecheckOutcome(!noCp, parseOnlyNote, contents.size(), List.of());
+        } catch (spoon.compiler.ModelBuildingException e) {
+            List<String> problems = String.valueOf(e.getMessage()).lines()
+                    .map(String::trim).filter(s -> !s.isEmpty()).toList();
+            return new TypecheckOutcome(!entry.launcher().getEnvironment().getNoClasspath(), null,
+                    countEffective(entry), problems);
+        } catch (Exception e) {
+            LOG.warn("Typecheck for '{}' failed: {}", entry.name(), e.getMessage());
+            return new TypecheckOutcome(false, "typecheck failed: " + e.getMessage(), 0, List.of());
+        }
+    }
+
+    private int countEffective(ProjectEntry entry) {
+        try {
+            ProjectState state = rewriteState.state(entry.name());
+            var eff = state == null ? null : rewriteState.effectiveSnapshot(entry);
+            return eff == null ? 0 : eff.files().size();
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
     /** New launcher with the same settings (classpath, compliance, comments) as {@code old}. */
     private static Launcher newLauncherLike(Launcher old) {
         Launcher fresh = new Launcher();

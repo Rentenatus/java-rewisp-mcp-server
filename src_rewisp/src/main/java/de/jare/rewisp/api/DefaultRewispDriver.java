@@ -231,6 +231,14 @@ public class DefaultRewispDriver implements RewispDriver {
     }
 
     @Override
+    public TypecheckResult typecheckProject(String project) {
+        ProjectEntry entry = readEntry(project);
+        var outcome = manager.typecheck(entry.name());
+        return new TypecheckResult(entry.name(), outcome.typechecked(), outcome.note(),
+                outcome.filesChecked(), outcome.problems());
+    }
+
+    @Override
     public EditResult replaceMethodBody(ReplaceBodyRequest request) {
         return editing(request.project(), entry -> ReplaceMethodBodyOperations.replace(editManager(), engine,
                 pipeline, entry, request));
