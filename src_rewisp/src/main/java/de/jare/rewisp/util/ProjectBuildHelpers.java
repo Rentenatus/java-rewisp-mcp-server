@@ -106,18 +106,20 @@ public final class ProjectBuildHelpers {
         launcher.getEnvironment().setCommentEnabled(true);
         applyJdkClasspath(launcher);
 
-        Path srcDir = buildInfo.type() == BuildDetector.BuildType.GRADLE ? null : findSourceDir(projectDir, buildInfo);
         if (buildInfo.type() == BuildDetector.BuildType.GRADLE) {
             // nur die Main-Quellen der Module (kein src/test, keine Build-Ausgabe), wie MavenLauncher APP_SOURCE
             addGradleSourceDirs(launcher, projectDir);
-        } else if (srcDir != null && Files.isDirectory(srcDir)) {
-            launcher.addInputResource(srcDir.toAbsolutePath().toString());
         } else {
-            launcher.addInputResource(projectDir.toAbsolutePath().toString());
+            // N50: alle Source-Roots (iml-Source-Folders bzw. src*-Geschwister), nicht nur "src"
+            List<Path> srcDirs = findSourceDirs(projectDir, buildInfo);
+            for (Path dir : srcDirs) {
+                launcher.addInputResource(dir.toAbsolutePath().toString());
+            }
         }
 
         LOG.info("Using noclasspath Launcher for {} (src: {})", buildInfo.type(),
-                srcDir != null ? srcDir : gradleSourceDirs(projectDir));
+                buildInfo.type() == BuildDetector.BuildType.GRADLE
+                        ? gradleSourceDirs(projectDir) : findSourceDirs(projectDir, buildInfo));
         return launcher;
     }
 
@@ -247,6 +249,68 @@ public final class ProjectBuildHelpers {
         Path src = projectDir.resolve("src");
         if (Files.isDirectory(src)) return src;
         return projectDir;
+    }
+
+    /**
+     * All source roots of a non-Gradle project (N50): the {@code <sourceFolder>} entries of a
+     * root-level {@code .iml} when present (IntelliJ multi-source-root projects), otherwise all
+     * direct child directories whose name starts with {@code src} and that contain {@code .java}
+     * files within three levels (covers sibling roots like {@code src_jme}). Falls back to
+     * {@link #findSourceDir} when nothing matches, i.e. at most the previous behavior.
+     */
+    public static List<Path> findSourceDirs(Path projectDir, BuildDetector.BuildInfo buildInfo) {
+        if (buildInfo.type() == BuildDetector.BuildType.MAVEN || buildInfo.type() == BuildDetector.BuildType.GRADLE) {
+            return List.of(findSourceDir(projectDir, buildInfo));
+        }
+        Set<Path> roots = new LinkedHashSet<>(imlSourceFolders(projectDir));
+        if (roots.isEmpty()) {
+            try (var children = Files.list(projectDir)) {
+                for (Path child : children.filter(Files::isDirectory).toList()) {
+                    String name = child.getFileName().toString();
+                    // "src" itself plus src* siblings (src_jme, ...); test roots stay excluded
+                    if (!name.equals("src") && !name.startsWith("src_")) continue;
+                    if (name.startsWith("test") || name.startsWith("tests")) continue;
+                    if (de.jare.rewisp.snapshot.IgnoreRules.defaults().isIgnored(projectDir, child)) continue;
+                    if (hasJavaFiles(child, 3)) roots.add(child);
+                }
+            } catch (IOException e) {
+                LOG.warn("findSourceDirs: cannot list {}: {}", projectDir, e.getMessage());
+            }
+        }
+        if (roots.isEmpty()) {
+            return List.of(findSourceDir(projectDir, buildInfo));
+        }
+        return List.copyOf(roots);
+    }
+
+    /** {@code <sourceFolder url="file://$MODULE_DIR$/...">} entries of root-level .iml files. */
+    private static List<Path> imlSourceFolders(Path projectDir) {
+        List<Path> out = new ArrayList<>();
+        Pattern p = Pattern.compile("<sourceFolder[^>]*url=\"file://\\$MODULE_DIR\\$/([^\"]+)\"");
+        try (var files = Files.list(projectDir)) {
+            for (Path iml : files.filter(f -> f.getFileName().toString().endsWith(".iml")).toList()) {
+                String content;
+                try {
+                    content = Files.readString(iml);
+                } catch (IOException e) {
+                    continue;
+                }
+                Matcher m = p.matcher(content);
+                while (m.find()) {
+                    Path dir = projectDir.resolve(m.group(1).replace('/', '\\')).normalize();
+                    if (Files.isDirectory(dir)) out.add(dir);
+                }
+            }
+        } catch (IOException e) {
+            LOG.debug("imlSourceFolders: cannot list {}: {}", projectDir, e.getMessage());
+        }
+        return out;
+    }
+
+    private static boolean hasJavaFiles(Path dir, int maxDepth) throws IOException {
+        try (var walk = Files.walk(dir, maxDepth)) {
+            return walk.anyMatch(f -> f.toString().endsWith(ProjectLayout.JAVA_EXTENSION));
+        }
     }
 
     /**
