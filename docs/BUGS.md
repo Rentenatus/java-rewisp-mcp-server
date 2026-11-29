@@ -3,8 +3,9 @@
 > Only open, unresolved issues. Fixed bugs are not tracked here;
 > they are recorded in the commit messages and the corresponding regression tests.
 > Last updated: 2026-11-28 (N43–N45 from the 2026-11-28 live session, fixed via AP-4.19;
-> N18/N20 closed with the AP-0.5/5.4 tests; many N-items are already implemented
-> via the AP packages in REVIEW-PLAN — full reconciliation pending).
+> N46–N53 improvement suggestions from the same session registered, processing per
+> REVIEW-PLAN phase 10; N18/N20 closed with the AP-0.5/5.4 tests; many N-items are
+> already implemented via the AP packages in REVIEW-PLAN — full reconciliation pending).
 > Originally: 2026-10-25 after static code review (not
 > executed/reproduced — line references checked, behavior not).
 > Full list (≈ 125 bugs): [`review/`](review/); processing:
@@ -86,6 +87,19 @@ Bug #14 has new facets (RT:P-10, RD:R-09): a fix must also defer watcher, regist
 | N43 ✅ | **FIXED 2026-11-28** (reproduced on current main with driver-level red test `EditAutoImportLiveReproTest.n43_addMethodInsertsImportForCrossPackageType`): `AddMethodRecipe`/`AddFieldRecipe`/`ReplaceMethodBodyRecipe` called `maybeAddImport(fqn)` (= onlyIfReferenced), which silently drops the import when the simple name is unattributed (RAW project without classpath) — the method was written without `import model.Loop;`. Fix: `maybeAddImport(fqn, false)` as in `AddAnnotationRecipe`/`RewriteSignatureRecipe` | ED:E-19, BUGS:#11 | AP-4.19 |
 | N44 ✅ | **FIXED 2026-11-28** (red-first `AutoImportResolverTest` 3 new cases + `EditAutoImportLiveReproTest`): `TypeLookup.allNamesBySimpleName` indexes nested types too (FQN dot-separated, `a.Outer.Inner`), `AutoImportResolver.findInProject` uses it, `isValidImport` validates via `TypeLookup.find` (accepts `a.Outer.Inner`), and nested types of the target class (or its enclosing types) count as in scope — no import, no `UNRESOLVED_TYPES` | ED:E-19, BUGS:#11 | AP-4.19 |
 | N45 ✅ | `search_source` matches literally, not as regex — alternations like `TODO\|FIXME` silently return "No results". **Decided 2026-11-28: behavior stays literal** (already stated in the tool schema, `SearchSourceTool`: "plain text, not a regex"); only the API-REFERENCE was missing the note — fixed there | RD:R-17 | doc-only, done |
+
+### Improvement suggestions from the 2026-11-28 live session
+
+| No. | Suggestion | Reference | Plan |
+|-----|-----------|-----------|------|
+| N46 | `load_java_project` with an MSYS/POSIX path (`/c/_Data/...`) on Windows resolves to `<currentDrive>:\c\_Data` (mangled); only `file:///C:/...` works. Accept Windows and POSIX paths natively | RT:P-04 | AP-10.4 |
+| N47 | "Parses cleanly" ≠ "compiles cleanly": read tools only parse (Spoon), no typecheck against the classpath — false confidence (e.g. `inspect_class` OK although `app.getGuiNode()` does not exist on the interface). Add a `typecheck_project` tool and/or a `checks:` note in read outputs stating what was verified | RD:R-01, ED layer | AP-10.1 |
+| N48 | After external edits (other tools), `search_source`/`get_file_content` return stale content until manual `reload_java_project`. Refresh the snapshot on detected external changes — with safe fallback (a failed refresh must NOT eject the project, see bug #14) — plus a "snapshot older than file" hint in read outputs | BUGS:#15, SN:S-02 | AP-10.2 |
+| N49 | `check_project_dirty` compares against the rolling "previous state", so a new file that entered the refreshed snapshot is already in the baseline → "No external changes" although filesChecked grew (340→341). Compare against the load snapshot and label the baseline in the output | SN:S-14, RD:R-03 | AP-10.3 |
+| N50 | Multi-source-root projects (src, src_jme, src_earth, src_world per `.iml`) load only `src` (31 types); the rest must be loaded as separate projects. Auto-detect `.iml` source folders / multiple package roots | RT:P-04, BT:B-12 | AP-10.5 |
+| N51 | `list_releases` on a moved/private repo returns a raw gateway error instead of "repo moved/private/not found" | — | AP-10.6 |
+| N52 | `check_project_dirty` requires `name` — default to the single loaded project when omitted | — | AP-10.7 |
+| N53 | `search_source` workaround for N45 is "search terms separately and merge" — add an optional `queries` array param that merges literal matches in one call | RD:R-17 | AP-10.8 |
 
 ---
 

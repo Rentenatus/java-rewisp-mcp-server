@@ -236,6 +236,19 @@ Rule: before deleting, grep across `src/main` **and** `src/test`; tests that onl
 | 9.4 ✅ | **DONE 2026-10-31** (group 11 in ROADMAP.md booked as implemented) re-plan roadmap group 11 (post-edit validation) after D2 | RW:C-01 | M | D2 |
 | 9.5 | Update the documentation state in the ROADMAP.md changelog after each phase | — | ongoing | — |
 
+## Phase 10 — Improvements from the 2026-11-28 live session (suggestions, prioritized)
+
+| AP | Title | Findings | Size | Depends |
+|----|-------|----------|------|---------|
+| 10.1 | `typecheck_project` tool (compile/typecheck against the project classpath, reuse the edit compile validation) + `checks:` note in read-tool outputs ("parsed (Spoon), not typechecked") | BUGS:N47 | M | 3.x |
+| 10.2 | Snapshot refresh on detected external changes with safe fallback (failed refresh must not eject the project, bug #14) + staleness hint in read outputs | BUGS:N48, #15 | M | 2.x |
+| 10.3 | `check_project_dirty` compares against the **load snapshot** (not the rolling previous state) and labels the baseline in the output | BUGS:N49 | S | 2.x |
+| 10.4 | `resolveSource`: accept MSYS/POSIX paths (`/c/...`) natively on Windows (map to `C:\...`) | BUGS:N46 | S | 5.1 |
+| 10.5 | Multi-source-root auto-detection: `.iml` source folders / multiple package roots in one project | BUGS:N50 | M | 5.1 |
+| 10.6 | `list_releases`: map HTTP status/gateway errors to friendly messages (moved/private/not found) | BUGS:N51 | S | — |
+| 10.7 | `check_project_dirty`: `name` optional, default = the single loaded project | BUGS:N52 | S | — |
+| 10.8 | `search_source`: optional `queries` array (multiple literal terms, merged results) | BUGS:N53 | S | 3.12 |
+
 ---
 
 ## Recommended first iteration (2–3 days)
