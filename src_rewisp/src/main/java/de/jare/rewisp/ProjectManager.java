@@ -486,7 +486,22 @@ public class ProjectManager {
      * @see RewriteStateService#effectiveSnapshot(ProjectEntry, boolean)
      */
     public ProjectSnapshot effectiveSnapshot(ProjectEntry entry) throws IOException {
+        // N48: externe Aenderungen an Quelldateien uebernehmen, bevor gelesen wird (günstiger Probe,
+        // Vollaufnahme nur bei tatsächlicher Änderung; Fehler werfen nicht, siehe Bug #14)
+        rewriteState.refreshSnapshotFromDiskIfChanged(entry);
         return rewriteState.effectiveSnapshot(entry);
+    }
+
+    /** Last disk-refresh outcome for the staleness hint in read outputs (N48). */
+    public RewriteStateService.SnapshotRefresh lastSnapshotRefresh(String nameOrAlias) {
+        ProjectEntry entry = find(nameOrAlias);
+        return entry == null ? null : rewriteState.lastSnapshotRefresh(entry.name());
+    }
+
+    /** Clears the staleness hint after a read tool has rendered it. */
+    public void clearLastSnapshotRefresh(String nameOrAlias) {
+        ProjectEntry entry = find(nameOrAlias);
+        if (entry != null) rewriteState.clearLastSnapshotRefresh(entry.name());
     }
 
     public ProjectSnapshot effectiveSnapshot(ProjectEntry entry, boolean broadScope) throws IOException {

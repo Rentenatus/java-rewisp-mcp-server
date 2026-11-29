@@ -202,6 +202,43 @@ public class SnapshotService {
         return files;
     }
 
+    /**
+     * Cheap staleness probe (N48): walks the source tree collecting only path/size/mtime
+     * (no content read, no hashing) and compares against {@code snapshot}.
+     * {@code true} when any file was added, deleted, or its size/mtime changed on disk.
+     */
+    public boolean probeDiskChanged(ProjectEntry entry, ProjectSnapshot snapshot) throws IOException {
+        Path root = entry.originalProjectDir();
+        Map<Path, FileSnapshot> onDisk = new LinkedHashMap<>();
+        Files.walkFileTree(root, new SimpleFileVisitor<>() {
+            @Override
+            public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+                return !dir.equals(root) && IgnoreRules.defaults().isIgnored(root, dir)
+                        ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                if (file.toString().endsWith(ProjectLayout.JAVA_EXTENSION) && isSourceFile(file, root)) {
+                    Path relative = root.relativize(file).normalize();
+                    onDisk.put(relative, new FileSnapshot(relative, null, null,
+                            attrs.size(), attrs.lastModifiedTime().toMillis(), false, false));
+                }
+                return FileVisitResult.CONTINUE;
+            }
+        });
+        Map<Path, FileSnapshot> snap = snapshot.files();
+        if (onDisk.size() != snap.size()) return true;
+        for (Map.Entry<Path, FileSnapshot> e : onDisk.entrySet()) {
+            FileSnapshot s = snap.get(e.getKey());
+            if (s == null) return true;
+            if (e.getValue().size() != s.size() || e.getValue().lastModifiedMillis() != s.lastModifiedMillis()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Size in bytes (UTF-8), not in characters. */
     private static long byteSize(String content) {
         return content.getBytes(StandardCharsets.UTF_8).length;

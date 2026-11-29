@@ -134,7 +134,7 @@ final class ProjectOperations {
         ProjectSnapshot baseline = state != null ? state.snapshot() : null;
         if (baseline == null || baseline.files().isEmpty()) {
             return new DirtyReport(entry.name(), previousId, currentSnapshot.id().toString(), true, 0, List.of(),
-                    List.of(), List.of(), 0, changedBuildFiles, null);
+                    List.of(), List.of(), 0, changedBuildFiles, null, 0);
         }
 
         DirtyCheckResult diff = DirtyChecker.checkDirtyAgainstSnapshot(currentSnapshot, baseline);
@@ -157,7 +157,7 @@ final class ProjectOperations {
                 state.dirtyState().isClasspathDirty(), !changedBuildFiles.isEmpty(),
                 state.dirtyState().requiresFullSemanticRefresh());
         return new DirtyReport(entry.name(), previousId, currentSnapshot.id().toString(), false, diff.filesChecked(), changed, deleted, added,
-                edited.size(), changedBuildFiles, flags);
+                edited.size(), changedBuildFiles, flags, baseline.files().size());
     }
 
     /**

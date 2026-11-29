@@ -99,9 +99,14 @@ public class CheckProjectDirtyTool extends BaseProjectTool {
         }
 
         boolean external = report.external();
+        // N49: Baseline explizit benennen (Load-/Reload-Snapshot), damit eine Drift zwischen
+        // baselineFiles und filesChecked (z. B. 340 -> 341) sichtbar ist.
+        sb.append("> **Baseline:** snapshot `").append(report.previousSnapshotId() == null ? "n/a" : report.previousSnapshotId())
+          .append("` with ").append(report.baselineFiles()).append(" file(s); disk now has ")
+          .append(report.filesChecked()).append(" file(s).\n\n");
         if (!external) {
             sb.append("> ✅ **No external changes** — ").append(report.filesChecked())
-              .append(" source files checked against the last synced state.\n");
+              .append(" source files checked against the baseline.\n");
         } else {
             sb.append("> ⚠️ **External changes detected** — ").append(report.filesChecked())
               .append(" source files on disk: ").append(report.changed().size()).append(" changed, ")

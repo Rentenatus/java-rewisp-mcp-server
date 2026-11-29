@@ -109,6 +109,55 @@ public final class RewriteStateService {
                 && (!tx.getPendingChanges().isEmpty() || !tx.getPendingDeletions().isEmpty());
     }
 
+    /** Result of {@link #refreshSnapshotFromDiskIfChanged} (N48). */
+    public record SnapshotRefresh(boolean refreshed, int changedFiles, String error) {}
+
+    /** Last refresh outcome per project (staleness hint in read outputs); consumed via {@link #clearLastSnapshotRefresh}. */
+    private final Map<String, SnapshotRefresh> lastRefresh = new ConcurrentHashMap<>();
+
+    public SnapshotRefresh lastSnapshotRefresh(String projectName) {
+        return lastRefresh.get(projectName);
+    }
+
+    public void clearLastSnapshotRefresh(String projectName) {
+        lastRefresh.remove(projectName);
+    }
+
+    /**
+     * N48: adopts external disk changes into the state snapshot, so read tools see them without a
+     * manual reload. Cheap probe first (path/size/mtime only, no content hashing); a full capture
+     * happens only when something actually changed. Never throws — on error the previous snapshot
+     * stays and {@code error} is set (bug #14: a failed refresh must not eject the project).
+     */
+    public synchronized SnapshotRefresh refreshSnapshotFromDiskIfChanged(ProjectEntry entry) {
+        ProjectState state = states.get(entry.name());
+        if (state == null || state.snapshot() == null) {
+            return new SnapshotRefresh(false, 0, "no state snapshot");
+        }
+        try {
+            if (!snapshotService.probeDiskChanged(entry, state.snapshot())) {
+                return new SnapshotRefresh(false, 0, null);
+            }
+            ProjectSnapshot fresh = snapshotService.captureStable(entry, sequence.incrementAndGet());
+            DirtyCheckResult diff = DirtyChecker.checkDirtyAgainstSnapshot(fresh, state.snapshot());
+            int changed = diff.changedFiles().size() + diff.deletedFiles().size() + diff.newFiles().size();
+            if (changed == 0) {
+                return new SnapshotRefresh(false, 0, null);
+            }
+            state.setSnapshot(fresh);
+            state.setSnapshotId(fresh.id());
+            SnapshotRefresh result = new SnapshotRefresh(true, changed, null);
+            lastRefresh.put(entry.name(), result);
+            LOG.info("Snapshot of '{}' refreshed from disk: {} file(s) changed externally", entry.name(), changed);
+            return result;
+        } catch (Exception e) {
+            LOG.warn("Snapshot refresh for '{}' failed, keeping previous snapshot: {}", entry.name(), e.getMessage());
+            SnapshotRefresh result = new SnapshotRefresh(false, 0, e.getMessage());
+            lastRefresh.put(entry.name(), result);
+            return result;
+        }
+    }
+
     /** Effective snapshot without full rebuild. */
     public ProjectSnapshot effectiveSnapshot(ProjectEntry entry) throws IOException {
         return effectiveSnapshot(entry, false);

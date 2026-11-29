@@ -116,5 +116,18 @@ public class SearchSourceTool extends BaseReadTool {
               .append(" in ").append(result.matchingLines()).append(" line(s) of ").append(result.files()).append(" file(s)");
         }
 
+        // N48: Staleness-Hinweis, wenn der Snapshot bei diesem Aufruf von der Platte refresht wurde
+        var refresh = manager.lastSnapshotRefresh(name);
+        if (refresh != null) {
+            if (refresh.refreshed()) {
+                sb.append("\n\n> ℹ️ Snapshot refreshed from disk: ").append(refresh.changedFiles())
+                  .append(" file(s) changed externally since load.");
+            } else if (refresh.error() != null) {
+                sb.append("\n\n> ⚠️ External changes detected but the refresh failed (").append(refresh.error())
+                  .append(") — showing the last synchronized state.");
+            }
+            manager.clearLastSnapshotRefresh(name);
+        }
+
         return ok(sb);
     }}

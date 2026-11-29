@@ -302,11 +302,13 @@ public interface RewispDriver {
     /**
      * Result of {@link #checkDirty}. {@code baselineMissing}: there is no usable baseline snapshot
      * (state unknown; {@code changed}/{@code deleted}/{@code added} are then empty). {@code state} is
-     * {@code null} when no state is tracked for the project.
+     * {@code null} when no state is tracked for the project. {@code baselineFiles}: file count of the
+     * baseline (load/reload snapshot) the comparison ran against — N49, so a size drift
+     * ({@code baselineFiles} vs {@code filesChecked}) is visible in the output.
      */
     record DirtyReport(String project, String previousSnapshotId, String currentSnapshotId, boolean baselineMissing,
             int filesChecked, List<String> changed, List<String> deleted, List<String> added, int editedFiles,
-            List<String> changedBuildFiles, DirtyFlags state) {
+            List<String> changedBuildFiles, DirtyFlags state, int baselineFiles) {
         /** {@code true} when there are external changes to source files. */
         public boolean external() {
             return !changed.isEmpty() || !deleted.isEmpty() || !added.isEmpty();

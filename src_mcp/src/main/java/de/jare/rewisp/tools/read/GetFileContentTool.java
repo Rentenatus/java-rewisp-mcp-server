@@ -105,6 +105,19 @@ public class GetFileContentTool extends BaseReadTool {
             sb.append(String.format("%" + width + "d | %s%n", i, file.lines().get(i - file.from())).replace("\r\n", "\n"));
         }
         sb.append("```");
+
+        // N48: Staleness-Hinweis, wenn der Snapshot bei diesem Aufruf von der Platte refresht wurde
+        var refresh = manager.lastSnapshotRefresh(name);
+        if (refresh != null) {
+            if (refresh.refreshed()) {
+                sb.append("\n\n> ℹ️ Snapshot refreshed from disk: ").append(refresh.changedFiles())
+                  .append(" file(s) changed externally since load.");
+            } else if (refresh.error() != null) {
+                sb.append("\n\n> ⚠️ External changes detected but the refresh failed (").append(refresh.error())
+                  .append(") — showing the last synchronized state.");
+            }
+            manager.clearLastSnapshotRefresh(name);
+        }
         return ok(sb);
     }
 
