@@ -66,11 +66,23 @@ final class SourceQueries {
 
     static SearchResult searchSource(ProjectManager manager, ProjectEntry entry, String project, String query,
             boolean caseSensitive, int maxResults) {
-        if (query == null || query.isBlank()) {
+        return searchSource(manager, entry, project, List.of(query), caseSensitive, maxResults);
+    }
+
+    /**
+     * N53: literal search for several terms at once — a line counts once with the summed
+     * occurrences of all terms (terms are plain text, never regex).
+     */
+    static SearchResult searchSource(ProjectManager manager, ProjectEntry entry, String project,
+            List<String> queries, boolean caseSensitive, int maxResults) {
+        if (queries == null || queries.isEmpty() || queries.stream().allMatch(q -> q == null || q.isBlank())) {
             throw new RewispException(ErrorType.DOMAIN_ERROR, "query cannot be empty");
         }
+        List<String> needles = queries.stream()
+                .filter(q -> q != null && !q.isBlank())
+                .map(q -> caseSensitive ? q : q.toLowerCase())
+                .toList();
         ProjectSnapshot snapshot = snapshot(manager, entry, project);
-        String needle = caseSensitive ? query : query.toLowerCase();
         int limit = Math.max(1, maxResults);
         int occurrences = 0;
         int matchingLines = 0;
@@ -85,7 +97,11 @@ final class SourceQueries {
             String[] fileLines = file.content().split("\r?\n", -1);
             boolean fileHit = false;
             for (int i = 0; i < fileLines.length; i++) {
-                int count = countOccurrences(caseSensitive ? fileLines[i] : fileLines[i].toLowerCase(), needle);
+                String line = caseSensitive ? fileLines[i] : fileLines[i].toLowerCase();
+                int count = 0;
+                for (String needle : needles) {
+                    count += countOccurrences(line, needle);
+                }
                 if (count == 0) continue;
                 occurrences += count;
                 matchingLines++;

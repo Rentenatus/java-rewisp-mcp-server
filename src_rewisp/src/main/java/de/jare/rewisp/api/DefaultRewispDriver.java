@@ -420,6 +420,11 @@ public class DefaultRewispDriver implements RewispDriver {
     }
 
     @Override
+    public SearchResult searchSource(String project, java.util.List<String> queries, boolean caseSensitive, int maxResults) {
+        return SourceQueries.searchSource(manager, readEntry(project), project, queries, caseSensitive, maxResults);
+    }
+
+    @Override
     public FileContent fileContent(String project, String className, Integer startLine, Integer endLine) {
         if ((startLine != null && startLine < 1) || (endLine != null && endLine < 1)
                 || (startLine != null && endLine != null && endLine < startLine)) {

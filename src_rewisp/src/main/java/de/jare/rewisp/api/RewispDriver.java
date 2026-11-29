@@ -243,6 +243,9 @@ public interface RewispDriver {
      */
     SearchResult searchSource(String project, String query, boolean caseSensitive, int maxResults);
 
+    /** N53: literal search for several terms at once (merged; terms are plain text, never regex). */
+    SearchResult searchSource(String project, List<String> queries, boolean caseSensitive, int maxResults);
+
     /**
      * Source text of the file containing a type, incl. fingerprint (for the optimistic locking of
      * {@code edit_line}).

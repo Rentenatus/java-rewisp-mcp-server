@@ -245,9 +245,9 @@ Rule: before deleting, grep across `src/main` **and** `src/test`; tests that onl
 | 10.3 ✅ | **DONE 2026-11-28:** `DirtyReport` gained `baselineFiles`; `check_project_dirty` prints an explicit baseline line (snapshot id + file count vs disk count). New external files are listed as `New` (verified by test). | BUGS:N49 | S | 2.x |
 | 10.4 ✅ | **DONE 2026-11-28** (`ProjectLoaderPathTest`, red-first): `resolveSource` maps `/c/...` → `C:\...` on Windows via `toWindowsDrivePath`; `file:` URIs and native Windows paths unchanged | BUGS:N46 | S | 5.1 |
 | 10.5 ✅ | **DONE 2026-11-28** (`MultiSourceRootTest`, red-first): `findSourceDirs` — `.iml` `<sourceFolder>` entries if present, else all direct `src`/`src_*` children with `.java` (depth 3); Maven/Gradle paths unchanged; fallback = previous behavior | BUGS:N50 | M | 5.1 |
-| 10.6 | `list_releases`: map HTTP status/gateway errors to friendly messages (moved/private/not found) | BUGS:N51 | S | — |
-| 10.7 | `check_project_dirty`: `name` optional, default = the single loaded project | BUGS:N52 | S | — |
-| 10.8 | `search_source`: optional `queries` array (multiple literal terms, merged results) | BUGS:N53 | S | 3.12 |
+| 10.6 ✅ | **CLOSED 2026-11-28 — not applicable:** `list_releases` is not a rewisp tool (GitHub connector in the live session) | BUGS:N51 | S | — |
+| 10.7 ✅ | **DONE 2026-11-28** (`QuickWin1128Test`): `check_project_dirty` without `name` defaults to the single loaded project, otherwise errors with the project names | BUGS:N52 | S | — |
+| 10.8 ✅ | **DONE 2026-11-28** (`QuickWin1128Test`): `search_source` optional `queries` array — multiple literal terms, merged (per line the summed occurrences); `query` unchanged, one of both required | BUGS:N53 | S | 3.12 |
 
 ---
 

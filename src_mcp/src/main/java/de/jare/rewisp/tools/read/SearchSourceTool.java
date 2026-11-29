@@ -69,7 +69,9 @@ public class SearchSourceTool extends BaseReadTool {
     @Override protected Map<String, Object> toolProperties() {
         return Map.of(
             "name", Map.of("type", "string", "description", "Project name or alias"),
-            "query", Map.of("type", "string", "description", "Text to search for (plain text, not a regex)"),
+            "query", Map.of("type", "string", "description", "Text to search for (plain text, not a regex); required unless 'queries' is given"),
+            "queries", Map.of("type", "array", "items", Map.of("type", "string"),
+                    "description", "Optional: several plain-text terms at once (merged results; literal, not regex — e.g. [\"TODO\", \"FIXME\"])"),
             "caseSensitive", Map.of("type", "boolean", "description", "Optional: case-sensitive search (default false)"),
             "maxResults", Map.of("type", "integer", "description", "Optional: maximum number of matching lines to list (default " + DEFAULT_MAX_RESULTS + "); counts stay exact")
         );
@@ -77,7 +79,7 @@ public class SearchSourceTool extends BaseReadTool {
 /**
  * Returns the list of required argument keys for this tool.
  */
-    @Override protected List<String> toolRequired() { return req("name", "query"); }
+    @Override protected List<String> toolRequired() { return req("name"); }
 
 /**
  * Handles the {@code search_source} tool invocation and returns the result.
@@ -86,6 +88,16 @@ public class SearchSourceTool extends BaseReadTool {
     public CallToolResult doHandle(McpSyncServerExchange exchange, CallToolRequest request) {
         String name = arg(request, "name");
         String query = arg(request, "query");
+        // N53: queries-Array (mehrere literal Terms, gemerged) — ersetzt 'query', wenn gesetzt
+        java.util.List<String> queries = null;
+        Object rawQueries = request.arguments() == null ? null : request.arguments().get("queries");
+        if (rawQueries instanceof java.util.List<?> l) {
+            queries = l.stream().map(String::valueOf).toList();
+        }
+        if ((queries == null || queries.isEmpty()) && (query == null || query.isBlank())) {
+            throw new IllegalArgumentException("query (or queries) is required");
+        }
+        String displayQuery = (queries == null || queries.isEmpty()) ? query : String.join(" | ", queries);
         boolean caseSensitive = boolArg(request, "caseSensitive");
         int maxResults = DEFAULT_MAX_RESULTS;
         Object rawMax = request.arguments() == null ? null : request.arguments().get("maxResults");
@@ -96,11 +108,13 @@ public class SearchSourceTool extends BaseReadTool {
                 throw new IllegalArgumentException("maxResults must be an integer");
             }
         }
-        var result = driver.searchSource(name, query, caseSensitive, maxResults);
+        var result = (queries == null || queries.isEmpty())
+                ? driver.searchSource(name, query, caseSensitive, maxResults)
+                : driver.searchSource(name, queries, caseSensitive, maxResults);
         ToolCallGuard.noteProject(result.project());
 
         StringBuilder sb = new StringBuilder();
-        sb.append("# Search Results for `").append(query).append("` in ").append(result.project()).append("\n\n");
+        sb.append("# Search Results for `").append(displayQuery).append("` in ").append(result.project()).append("\n\n");
         for (var hit : result.hits()) {
             sb.append("- `").append(hit.file()).append(":").append(hit.line()).append("`  ").append(hit.text()).append("\n");
         }

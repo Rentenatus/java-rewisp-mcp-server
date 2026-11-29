@@ -68,17 +68,28 @@ public class CheckProjectDirtyTool extends BaseProjectTool {
 
     @Override
     protected Map<String, Object> toolProperties() {
-        return propsWithDescription("name", "string", "Project name or alias");
+        return propsWithDescription("name", "string",
+                "Project name or alias; optional when exactly one project is loaded (N52)");
     }
 
     @Override
     protected List<String> toolRequired() {
-        return req("name");
+        return List.of();
     }
 
     @Override
     public CallToolResult doHandle(McpSyncServerExchange exchange, CallToolRequest request) {
         String name = arg(request, "name");
+        if (name == null || name.isBlank()) {
+            // N52: Default auf das einzige geladene Projekt
+            var entries = manager.list();
+            if (entries.size() == 1) {
+                name = entries.iterator().next().name();
+            } else {
+                throw new IllegalArgumentException("name is required when " + entries.size()
+                        + " projects are loaded: " + entries.stream().map(e -> e.name()).toList());
+            }
+        }
         var report = driver.checkDirty(name);
         ToolCallGuard.noteProject(report.project());
 
