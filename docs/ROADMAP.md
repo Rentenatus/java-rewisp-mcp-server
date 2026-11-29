@@ -79,6 +79,13 @@ The tools `find_unused_code`, `find_unreachable_code`, `find_deprecated_usages` 
   - **N44:** nested types were reported as `UNRESOLVED_TYPES` although in scope; `TypeLookup.allNamesBySimpleName` now indexes nested types (dot-separated `a.Outer.Inner`), `AutoImportResolver` uses it for lookup and import validation (`TypeLookup.find`), and nested types of the target class count as in scope (no import needed).
   - **N45 (doc-only):** `search_source` stays literal by design (tool schema already said "plain text, not a regex"); API-REFERENCE now states it as well.
   - Verified live against the rebuilt standalone JAR in a sandbox project: import inserted, nested-type body accepted, unknown types still blocked, external `javac` green. Full `build.ps1 test` green (0 failures).
+- Phase 10 (improvement suggestions from the same live session, BUGS N46–N53, plan rows 10.1–10.8):
+  - **10.1 (N47):** new tool `typecheck_project` (now 38 tools) — full typecheck of the effective state against the build classpath, read-only; `inspect_class`/`inspect_method`/`inspect_field` print a "Checks: parsed (Spoon AST) — not typechecked" hint.
+  - **10.2/10.3 (N48/N49):** reads now pick up external file changes without a manual reload (cheap metadata probe, full capture only on change, safe fallback that never ejects the project — bug #14); `search_source`/`get_file_content` show a one-time refresh hint; `check_project_dirty` labels the baseline explicitly (`baselineFiles` vs disk count).
+  - **10.4 (N46):** `load_java_project` accepts MSYS/POSIX paths (`/c/...`) natively on Windows.
+  - **10.5 (N50):** multi-source-root auto-detection — all `.iml` source folders / `src*` siblings load into one model.
+  - **10.6–10.8 (N51–N53):** N51 not applicable (`list_releases` is not a rewisp tool); `check_project_dirty` without `name` defaults to the single loaded project; `search_source` accepts a `queries` array (multiple literal terms, merged).
+  - Full `build.ps1 test` green after phase 10: rewisp-core 509, rewisp-mcp 365 tests, 0 failures.
 
 ### 2026-11-23
 - Version set to **1.1.2** (root `pom.xml` + parent references in `src_rewisp`/`src_mcp`; `version.properties` follows via `${project.version}`).
