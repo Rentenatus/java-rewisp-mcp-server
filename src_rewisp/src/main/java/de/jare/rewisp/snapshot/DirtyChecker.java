@@ -14,8 +14,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Utility class for dirty checks of projects.
- * Compares files on disk with stored fingerprints or snapshots.
+ * Utility class for dirty checks of projects: compares the disk state against the
+ * content-hash baseline of a snapshot (see ADR-004 — fingerprints are only the
+ * write-safety lock, dirty reporting is hash-based).
  */
 public final class DirtyChecker {
 

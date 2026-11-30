@@ -9,6 +9,16 @@ import java.util.HexFormat;
 import java.util.Map;
 import java.nio.file.Path;
 
+/**
+ * SHA-256 content hashes for snapshot entries.
+ *
+ * <p><b>Role (ADR-004, AP-8.5):</b> exact change detection for dirty reporting and the
+ * load/reload baseline — {@link DirtyChecker} compares disk state against the snapshot's
+ * content hashes ({@code check_project_dirty}, baseline since AP-10.3) and the disk-refresh
+ * probe (AP-10.2). Reading content is too expensive for a per-write lock, which is why the
+ * write-safety lock uses metadata-only {@link de.jare.rewisp.model.Fingerprint}s instead.
+ * The two mechanisms are deliberately not merged (SN:S-55, decision 2026-11-30).
+ */
 public final class ContentHasher {
 
     public String sha256(String content) {

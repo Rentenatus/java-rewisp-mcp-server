@@ -308,10 +308,13 @@ public interface RewispDriver {
      * {@code null} when no state is tracked for the project. {@code baselineFiles}: file count of the
      * baseline (load/reload snapshot) the comparison ran against — N49, so a size drift
      * ({@code baselineFiles} vs {@code filesChecked}) is visible in the output.
+     * {@code metadataVerified}: AP-8.5 — {@code true} when a clean result comes from the metadata
+     * fast path (size/mtime unchanged, no content hashing); {@code false} when a full
+     * content-hash comparison ran (or the baseline is missing).
      */
     record DirtyReport(String project, String previousSnapshotId, String currentSnapshotId, boolean baselineMissing,
             int filesChecked, List<String> changed, List<String> deleted, List<String> added, int editedFiles,
-            List<String> changedBuildFiles, DirtyFlags state, int baselineFiles) {
+            List<String> changedBuildFiles, DirtyFlags state, int baselineFiles, boolean metadataVerified) {
         /** {@code true} when there are external changes to source files. */
         public boolean external() {
             return !changed.isEmpty() || !deleted.isEmpty() || !added.isEmpty();

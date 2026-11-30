@@ -90,7 +90,7 @@ public class AddAnnotationRecipe extends Recipe {
 
     @Override
     public String getDisplayName() {
-        return "Add annotation @" + simpleName(annotation);
+        return "Add annotation @" + RecipeSupport.simpleName(annotation);
     }
 
     @Override
@@ -98,7 +98,7 @@ public class AddAnnotationRecipe extends Recipe {
         String target = "class".equals(targetType)
                 ? String.valueOf(className)
                 : className + "." + targetName;
-        return "Adds @" + simpleName(annotation) + " to " + targetType + " " + target + ".";
+        return "Adds @" + RecipeSupport.simpleName(annotation) + " to " + targetType + " " + target + ".";
     }
 
     @Override
@@ -156,7 +156,7 @@ public class AddAnnotationRecipe extends Recipe {
 
             /** Checks whether one of the annotations already matches the target annotation type. */
             private boolean hasAnnotation(List<J.Annotation> annotations) {
-                String targetSimple = simpleName(annotation);
+                String targetSimple = RecipeSupport.simpleName(annotation);
                 for (J.Annotation a : annotations) {
                     if (targetSimple.equals(a.getSimpleName())) {
                         return true;
@@ -185,7 +185,7 @@ public class AddAnnotationRecipe extends Recipe {
                 if (needsImport()) {
                     maybeAddImport(annotation, false);
                 }
-                String simple = simpleName(annotation);
+                String simple = RecipeSupport.simpleName(annotation);
                 String source = "@" + simple;
                 if (attributes != null && !attributes.isBlank()) {
                     source += "(" + attributes + ")";
@@ -204,11 +204,4 @@ public class AddAnnotationRecipe extends Recipe {
         };
     }
 
-    private static String simpleName(String name) {
-        if (name == null) {
-            return "";
-        }
-        int dot = name.lastIndexOf('.');
-        return dot >= 0 ? name.substring(dot + 1) : name;
-    }
 }

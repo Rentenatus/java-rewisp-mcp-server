@@ -614,6 +614,23 @@ public class ProjectManager {
     public void setEditManager(de.jare.rewisp.edit.EditManager editManager) {
         this.editManager = editManager;
         this.rewriteState.setOverlay(editManager);
+        // AP-8.5: hash-confirm lookup for the write lock (ADR-004) — baseline hash from the state snapshot
+        if (editManager != null) {
+            editManager.setBaselineContentHashLookup((e, f) -> {
+                ProjectState st = getProjectState(e.name());
+                if (st == null || st.snapshot() == null || f == null) return null;
+                Path root = e.originalProjectDir() != null ? e.originalProjectDir() : e.projectDir();
+                if (root == null) return null;
+                Path rel = root.relativize(de.jare.rewisp.util.PathUtils.canonical(f)).normalize();
+                var fs = st.snapshot().files().get(rel);
+                return fs != null ? fs.contentHash() : null;
+            });
+        }
+    }
+
+    /** AP-8.5: metadata-only disk probe (path/size/mtime, no hashing) against a snapshot — see ADR-004. */
+    public boolean probeDiskChanged(ProjectEntry entry, ProjectSnapshot snapshot) throws IOException {
+        return rewriteState.probeDiskChanged(entry, snapshot);
     }
 
     /**

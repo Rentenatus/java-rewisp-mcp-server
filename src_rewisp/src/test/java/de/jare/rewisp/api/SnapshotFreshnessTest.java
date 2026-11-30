@@ -6,6 +6,7 @@
 package de.jare.rewisp.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
@@ -80,5 +81,28 @@ class SnapshotFreshnessTest {
                 "added must list B.java, got: " + report.added());
         assertEquals(2, report.filesChecked(), "current snapshot has 2 files");
         assertEquals(1, report.baselineFiles(), "baseline is the load snapshot with 1 file");
+    }
+
+    /** AP-8.5: a clean dirty check is metadata-verified (size/mtime probe, no content hashing). */
+    @Test
+    void ap85_cleanReportIsMetadataVerified() {
+        var report = driver.checkDirty("demo");
+
+        assertFalse(report.external(), "no disk change since load");
+        assertTrue(report.metadataVerified(),
+                "clean report must be labeled metadata-verified (fast path), got filesChecked=" + report.filesChecked());
+    }
+
+    /** AP-8.5: a real external change leaves the fast path and is detected via content hash. */
+    @Test
+    void ap85_externalChangeIsDetectedAndNotMetadataVerified() throws Exception {
+        Files.writeString(tempDir.resolve("src/A.java"), "public class A { String beta = \"beta\"; }\n");
+
+        var report = driver.checkDirty("demo");
+
+        assertTrue(report.external(), "external edit must be reported");
+        assertFalse(report.metadataVerified(), "with metadata candidates the full hash comparison must run");
+        assertTrue(report.changed().stream().anyMatch(f -> f.endsWith("A.java")),
+                "changed must list A.java, got: " + report.changed());
     }
 }

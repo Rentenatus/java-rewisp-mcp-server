@@ -140,7 +140,7 @@ public class ReplaceMethodBodyRecipe extends Recipe {
                     if (paramTypes.size() == sigParams.size()) {
                         boolean allMatch = true;
                         for (int i = 0; i < sigParams.size(); i++) {
-                            String expected = eraseType(sigParams.get(i));
+                            String expected = RecipeSupport.eraseType(sigParams.get(i));
                             String actual = javaTypeName(paramTypes.get(i));
                             if (!actual.equals(expected)) {
                                 allMatch = false;
@@ -159,11 +159,11 @@ public class ReplaceMethodBodyRecipe extends Recipe {
                     return false;
                 }
                 for (int i = 0; i < sigParams.size(); i++) {
-                    String expected = eraseType(sigParams.get(i));
+                    String expected = RecipeSupport.eraseType(sigParams.get(i));
                     String actual = "";
                     if (params.get(i) instanceof J.VariableDeclarations vd
                             && vd.getTypeExpression() != null) {
-                        actual = eraseType(vd.getTypeExpression().toString());
+                        actual = RecipeSupport.eraseType(vd.getTypeExpression().toString());
                     }
                     if (!actual.equals(expected)) {
                         return false;
@@ -176,17 +176,12 @@ public class ReplaceMethodBodyRecipe extends Recipe {
             private static String javaTypeName(org.openrewrite.java.tree.JavaType type) {
                 if (type == null) return "";
                 if (type instanceof org.openrewrite.java.tree.JavaType.FullyQualified fqt) {
-                    return eraseType(fqt.getClassName());
+                    return RecipeSupport.eraseType(fqt.getClassName());
                 }
                 if (type instanceof org.openrewrite.java.tree.JavaType.Primitive prim) {
                     return prim.getClassName();
                 }
-                return eraseType(type.toString());
-            }
-
-            /** Strips Generics/Paket; normalisiert Varargs. */
-            private static String eraseType(String type) {
-                return RecipeSupport.eraseType(type);
+                return RecipeSupport.eraseType(type.toString());
             }
 
             private List<String> splitSignature() {

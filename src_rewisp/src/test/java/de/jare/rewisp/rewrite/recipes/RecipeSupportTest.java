@@ -50,4 +50,10 @@ class RecipeSupportTest {
     void simpleNameIsTheLastSegment() {
         assertEquals("Foo", RecipeSupport.simpleName("a.b.Foo"));
         assertEquals("Foo", RecipeSupport.simpleName("Foo"));
+    }
+
+    /** AP-8.2: simpleName is now the single shared implementation — null-safe like the former per-recipe copies. */
+    @Test
+    void simpleNameNullReturnsEmpty() {
+        assertEquals("", RecipeSupport.simpleName(null));
     }}

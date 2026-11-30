@@ -110,12 +110,6 @@ final class ProjectOperations {
 
     static DirtyReport checkDirty(ProjectManager manager, ProjectEntry entry, String name) {
         ProjectState state = manager.getProjectState(name);
-
-        ProjectSnapshot currentSnapshot = captureFreshSnapshot(manager, entry);
-        if (currentSnapshot == null) {
-            throw new RewispException(ErrorType.SNAPSHOT_NOT_AVAILABLE,
-                    "Snapshot capture failed - unable to check the dirty state of project '" + entry.name() + "'.");
-        }
         String previousId = state != null && state.snapshotId() != null ? state.snapshotId().toString() : null;
 
         // Build-Dateien getrennt hashen (der Snapshot enthaelt nur .java-Dateien)
@@ -132,9 +126,35 @@ final class ProjectOperations {
 
         // Ohne verwertbare Baseline ist der Zustand "unbekannt", nicht "sauber"
         ProjectSnapshot baseline = state != null ? state.snapshot() : null;
+
+        // AP-8.5 (ADR-004): Metadaten-Fastpath — wenn size/mtime gegen die Baseline unveraendert
+        // sind, wird nicht gehasht; das Report ist dann "metadata-verified". Bei Kandidaten oder
+        // mit -Drewisp.dirty.metadataFastPath=false geht es unten in den exakten Hash-Vergleich.
+        if (baseline != null && !baseline.files().isEmpty() && metadataFastPathEnabled()) {
+            boolean metaChanged;
+            try {
+                metaChanged = manager.probeDiskChanged(entry, baseline);
+            } catch (Exception e) {
+                metaChanged = true; // im Zweifel konservativ: voller Hash-Vergleich
+            }
+            if (!metaChanged) {
+                DirtyFlags flags = new DirtyFlags(state.dirtyState().isBuildModelDirty(),
+                        state.dirtyState().isClasspathDirty(), !changedBuildFiles.isEmpty(),
+                        state.dirtyState().requiresFullSemanticRefresh());
+                return new DirtyReport(entry.name(), previousId, baseline.id().toString(), false,
+                        baseline.files().size(), List.of(), List.of(), List.of(), entry.editedFiles().size(),
+                        changedBuildFiles, flags, baseline.files().size(), true);
+            }
+        }
+
+        ProjectSnapshot currentSnapshot = captureFreshSnapshot(manager, entry);
+        if (currentSnapshot == null) {
+            throw new RewispException(ErrorType.SNAPSHOT_NOT_AVAILABLE,
+                    "Snapshot capture failed - unable to check the dirty state of project '" + entry.name() + "'.");
+        }
         if (baseline == null || baseline.files().isEmpty()) {
             return new DirtyReport(entry.name(), previousId, currentSnapshot.id().toString(), true, 0, List.of(),
-                    List.of(), List.of(), 0, changedBuildFiles, null, 0);
+                    List.of(), List.of(), 0, changedBuildFiles, null, 0, false);
         }
 
         DirtyCheckResult diff = DirtyChecker.checkDirtyAgainstSnapshot(currentSnapshot, baseline);
@@ -157,7 +177,12 @@ final class ProjectOperations {
                 state.dirtyState().isClasspathDirty(), !changedBuildFiles.isEmpty(),
                 state.dirtyState().requiresFullSemanticRefresh());
         return new DirtyReport(entry.name(), previousId, currentSnapshot.id().toString(), false, diff.filesChecked(), changed, deleted, added,
-                edited.size(), changedBuildFiles, flags, baseline.files().size());
+                edited.size(), changedBuildFiles, flags, baseline.files().size(), false);
+    }
+
+    /** AP-8.5: metadata fast path for the dirty check, default on; `-Drewisp.dirty.metadataFastPath=false` forces full content hashing. */
+    private static boolean metadataFastPathEnabled() {
+        return Boolean.parseBoolean(System.getProperty("rewisp.dirty.metadataFastPath", "true"));
     }
 
     /**

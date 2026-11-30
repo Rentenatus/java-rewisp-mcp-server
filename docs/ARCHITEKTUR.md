@@ -113,7 +113,7 @@ Since 2026-10-26 the lifecycle tools inherit from `BaseProjectTool` (WK-06): no 
 | State | Held in | Updated when |
 |-------|---------|--------------|
 | Disk | filesystem | always current |
-| Snapshot (contents + hashes) | `ProjectState.snapshot()` | load, reload, **before** the next edit (not after → bug #15) |
+| Snapshot (contents + hashes) | `ProjectState.snapshot()` | load, reload, and before every read via the metadata probe (AP-10.2 — disk changes are picked up without a manual reload; bug #15 fixed) |
 | Spoon model | `ProjectEntry.model()` | load; afterwards on every `findEntry` of the read and edit tools via `ProjectManager.ensureSpoonModel`: rebuilt from the rewrite state (snapshot + dirty files + transaction overlay, as `VirtualFile`) when it changed since the last build |
 | Transaction buffer | `TransactionState` | `writeFile` in a transaction |
 | Dirty marking | `ProjectEntry.dirtyFiles/editedFiles` | after edit; `dirtyFiles` grows until reload |
@@ -181,6 +181,22 @@ Engine properties: all scope files in **one** `parseInputs` call (cross-file typ
 **Status:** implemented · **Date:** 2026-10-01 (earlier listed as a second "ADR-002")
 
 `BaseReadTool` (analysis) and `BaseEditTool` (edit); `BaseJavaTool` is removed. Limitation: `BaseEditTool` still contains ≈ 600 lines of unreferenced legacy code, and both base classes duplicate helpers (review ED:E-33, RD:R-29).
+
+### ADR-004: Two change-detection mechanisms — roles documented, not merged (AP-8.5, SN:S-55)
+
+**Status:** decided 2026-11-30 — keep both, do not merge.
+
+| Mechanism | Implementation | Role | Why |
+|-----------|----------------|------|-----|
+| **Fingerprint** (mtime + size, no content read) | `model/Fingerprint`, `ProjectEntry.sourceFingerprints`, `ProjectBuildHelpers.buildFingerprints`, `edit/FingerprintValidator` | **Write-safety lock**: detects external changes between buffering and commit (`EditManager.writeFile`, upfront multi-file check in `BaseEditTool.writeAll`, commit re-check since AP-1.8/1.9, N6) so they are not overwritten | cheap, metadata-only — but can miss same-size changes within the mtime resolution, so unsuitable for reporting |
+| **Content hash** (SHA-256 of file content) | `snapshot/ContentHasher`, hashes in `ProjectSnapshot`, `snapshot/DirtyChecker.checkDirtyAgainstSnapshot` | **Dirty baseline / reporting**: `check_project_dirty` against the load/reload baseline (AP-10.3), external-change probe before reads (AP-10.2) | exact, but requires reading every file — too expensive for a per-write lock |
+
+Historical note: at the 2026-10-25 review the fingerprints looked almost dead (only the meanwhile-removed `checkDirtyFullScan` used them); N6/AP-1.8/1.9 then made them load-bearing for commit safety. Merging would either force content reads on every write or make dirty reporting unreliable — hence two mechanisms with fixed roles.
+
+**Refinement 2026-11-30 (AP-8.5 implementation) — fingerprints as candidate filter, hash as confirmation, never the reverse:**
+- **Write lock (confirm-on-mismatch):** on a fingerprint (mtime/size) mismatch, `FingerprintValidator.validateAgainstDisk(entry, file, expected, expectedContentHash)` hashes only that file (same read path/encoding as the snapshot capture, `SourceFiles.readText` + `ContentHasher.sha256`) and compares against the baseline snapshot's `contentHash`. Identical → metadata-only change (touch, IDE save) → no abort. Different/unavailable → abort as before. `EditManager` gets the baseline hash via a lookup wired in `ProjectManager.setEditManager`; `EditPipeline.writeAll` uses it for the upfront multi-file check. Cost: zero hashes in the common case, one per touched file otherwise.
+- **Dirty check (metadata fast path):** `check_project_dirty` first runs `probeDiskChanged` (path/size/mtime only). If unchanged → result is `metadataVerified=true` and printed as "metadata-verified … content hashes not recomputed"; `-Drewisp.dirty.metadataFastPath=false` forces the full hash comparison. On candidates → full `captureStable` + hash diff (exact). Same tradeoff as the read-refresh probe (AP-10.2).
+- **Accepted blind spot (documented, not hidden):** a content change that preserves size *and* mtime (e.g. `cp -p`, `rsync -t`, timestamp-preserving extraction) is invisible to metadata — the lock then proceeds and the fast path reports clean. Content hashes remain the only exact mechanism, which is why the lock aborts whenever the hash differs and the report falls back to full hashing on any candidate.
 
 ---
 

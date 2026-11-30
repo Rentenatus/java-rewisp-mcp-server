@@ -80,6 +80,18 @@ public class EditManager implements de.jare.rewisp.snapshot.TransactionOverlay {
     private final Map<Path, Charset> charsetHints = new ConcurrentHashMap<>();
     private final Set<Path> removedFiles = ConcurrentHashMap.newKeySet();
 
+    /** AP-8.5: lookup of the baseline content hash (snapshot) per file, wired by ProjectManager; null = conservative mode. */
+    private java.util.function.BiFunction<ProjectEntry, Path, String> baselineContentHashLookup;
+
+    public void setBaselineContentHashLookup(java.util.function.BiFunction<ProjectEntry, Path, String> lookup) {
+        this.baselineContentHashLookup = lookup;
+    }
+
+    /** Baseline content hash of a file from the snapshot, or {@code null} when not available. */
+    public String baselineContentHash(ProjectEntry entry, Path file) {
+        return baselineContentHashLookup == null ? null : baselineContentHashLookup.apply(entry, file);
+    }
+
     /** true when the file was removed by an edit of this manager and not written again yet. */
     public boolean isRemovedByEdit(Path file) {
         return file != null && removedFiles.contains(PathUtils.canonical(file));
@@ -135,7 +147,7 @@ public class EditManager implements de.jare.rewisp.snapshot.TransactionOverlay {
         // 2. Optimistic lock check
         // Von uns selbst entfernte Datei (delete/move): alter Fingerprint ist bewusst veraltet
         if (!isRemovedByEdit(file)) {
-            FingerprintValidator.validateAgainstDisk(entry, file, expectedFingerprint);
+            FingerprintValidator.validateAgainstDisk(entry, file, expectedFingerprint, baselineContentHash(entry, file));
         }
 
         // If in transaction, accumulate changes in memory

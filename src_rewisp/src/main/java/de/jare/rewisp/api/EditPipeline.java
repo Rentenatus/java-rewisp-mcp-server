@@ -223,7 +223,7 @@ public final class EditPipeline {
             throws IOException {
         for (Path file : writes.keySet()) {
             if (!editMgr.isRemovedByEdit(file)) {
-                FingerprintValidator.validateAgainstDisk(entry, file, null);
+                FingerprintValidator.validateAgainstDisk(entry, file, null, editMgr.baselineContentHash(entry, file));
             }
         }
         ProjectEntry current = entry;

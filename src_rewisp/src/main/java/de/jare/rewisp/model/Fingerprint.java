@@ -28,6 +28,14 @@ package de.jare.rewisp.model;
  * Immutable fingerprint of a source file, based on OS-level metadata only
  * (last-modified timestamp and file size). No file content is read.
  *
+ * <p><b>Role (ADR-004, AP-8.5):</b> cheap write-safety lock. Fingerprints guard edits
+ * ({@code EditManager.writeFile}, {@code FingerprintValidator}, the upfront check in
+ * {@code BaseEditTool.writeAll}, commit re-check since AP-1.8/1.9) so an external change
+ * between buffering and commit is not overwritten. They are <i>not</i> used for dirty
+ * reporting: mtime+size can miss same-size changes within the timestamp resolution.
+ * Dirty detection/reporting uses content hashes instead — see
+ * {@link de.jare.rewisp.snapshot.ContentHasher} and {@link de.jare.rewisp.snapshot.DirtyChecker}.
+ *
  * @author Janusch Rentenatus
  */
 public record Fingerprint(long lastModified, long fileSize) {}

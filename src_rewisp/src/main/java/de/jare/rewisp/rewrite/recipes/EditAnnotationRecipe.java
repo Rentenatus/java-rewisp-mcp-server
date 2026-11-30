@@ -145,7 +145,7 @@ public class EditAnnotationRecipe extends Recipe {
             }
 
             private boolean hasAnnotation(List<J.Annotation> annotations) {
-                String simple = simpleName(annotation);
+                String simple = RecipeSupport.simpleName(annotation);
                 for (J.Annotation a : annotations) {
                     if (simple.equals(a.getSimpleName())) {
                         return true;
@@ -171,7 +171,7 @@ public class EditAnnotationRecipe extends Recipe {
             private String buildAnnotationSource(List<J.Annotation> annotations) {
                 List<String> parts = new ArrayList<>();
                 for (J.Annotation a : annotations) {
-                    if (simpleName(annotation).equals(a.getSimpleName())) {
+                    if (RecipeSupport.simpleName(annotation).equals(a.getSimpleName())) {
                         parts.add(newAnnotationSource());
                     } else {
                         parts.add(a.toString());
@@ -181,20 +181,13 @@ public class EditAnnotationRecipe extends Recipe {
             }
 
             private String newAnnotationSource() {
-                String simple = simpleName(annotation);
+                String simple = RecipeSupport.simpleName(annotation);
                 if (newAttributes != null && !newAttributes.isBlank()) {
                     return "@" + simple + "(" + newAttributes + ")";
                 }
                 return "@" + simple;
             }
 
-            private static String simpleName(String name) {
-                if (name == null) {
-                    return "";
-                }
-                int dot = name.lastIndexOf('.');
-                return dot >= 0 ? name.substring(dot + 1) : name;
-            }
         };
     }
 }

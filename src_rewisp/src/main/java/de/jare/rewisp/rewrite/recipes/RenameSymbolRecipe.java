@@ -229,10 +229,6 @@ public class RenameSymbolRecipe extends Recipe {
                 return RecipeSupport.matchesClassStrict(className, c);
             }
 
-            private String simpleName(String fqn) {
-                return fqn.substring(fqn.lastIndexOf('.') + 1);
-            }
-
             /** Invocation owner check via type attribution (incl. subtypes that override the method). */
             private boolean invocationTargetsOwner(JavaType.Method methodType) {
                 if (methodType == null) {

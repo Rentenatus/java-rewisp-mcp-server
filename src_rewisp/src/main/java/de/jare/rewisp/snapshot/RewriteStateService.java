@@ -44,6 +44,11 @@ public final class RewriteStateService {
         return snapshotService;
     }
 
+    /** AP-8.5: metadata-only disk probe (path/size/mtime, no hashing) against a snapshot. */
+    public boolean probeDiskChanged(ProjectEntry entry, ProjectSnapshot snapshot) throws IOException {
+        return snapshotService.probeDiskChanged(entry, snapshot);
+    }
+
     public AtomicLong sequence() {
         return sequence;
     }

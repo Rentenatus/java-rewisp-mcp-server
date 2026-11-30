@@ -173,22 +173,17 @@ public class RemoveMemberRecipe extends Recipe {
                     return false;
                 }
                 for (int i = 0; i < sigParams.size(); i++) {
-                    String expected = eraseType(sigParams.get(i));
+                    String expected = RecipeSupport.eraseType(sigParams.get(i));
                     String actual = "";
                     if (params.get(i) instanceof J.VariableDeclarations vd
                             && vd.getTypeExpression() != null) {
-                        actual = eraseType(vd.getTypeExpression().toString());
+                        actual = RecipeSupport.eraseType(vd.getTypeExpression().toString());
                     }
                     if (!actual.equals(expected)) {
                         return false;
                     }
                 }
                 return true;
-            }
-
-            /** Strips generics/package; normalisiert Varargs. */
-            private static String eraseType(String type) {
-                return RecipeSupport.eraseType(type);
             }
 
             private List<String> splitSignature() {

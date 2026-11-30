@@ -158,6 +158,44 @@ class FingerprintValidationTest {
         assertEquals("123456789|4096", FingerprintValidator.toString(fp));
     }
 
+    /** AP-8.5: metadata-only change (touch) with identical content — hash-confirmed, so no abort; without hash still conservative abort. */
+    @Test
+    void ap85_metadataTouchConfirmedByContentHashProceeds() throws Exception {
+        Path file = tempDir.resolve("T.java");
+        Files.writeString(file, "class T {}");
+        Fingerprint fp = new Fingerprint(Files.getLastModifiedTime(file).toMillis(), Files.size(file));
+        ProjectEntry entry = makeEntry(Map.of(file.normalize(), fp));
+
+        // external "touch": mtime changes, content identical
+        Files.setLastModifiedTime(file,
+                java.nio.file.attribute.FileTime.fromMillis(fp.lastModified() + 60_000));
+        String contentHash = new de.jare.rewisp.snapshot.ContentHasher()
+                .sha256(de.jare.rewisp.util.SourceFiles.readText(file));
+
+        // without hash confirmation: conservative abort (old behavior preserved)
+        assertThrows(IllegalArgumentException.class,
+                () -> FingerprintValidator.validateAgainstDisk(entry, file, null));
+        // with hash confirmation: metadata-only change is not a real change
+        assertDoesNotThrow(() -> FingerprintValidator.validateAgainstDisk(entry, file, null, contentHash));
+    }
+
+    /** AP-8.5: real content change still aborts even with hash confirmation (hash differs). */
+    @Test
+    void ap85_realContentChangeStillAbortsWithHashConfirmation() throws Exception {
+        Path file = tempDir.resolve("U.java");
+        Files.writeString(file, "class U {}");
+        Fingerprint fp = new Fingerprint(Files.getLastModifiedTime(file).toMillis(), Files.size(file));
+        ProjectEntry entry = makeEntry(Map.of(file.normalize(), fp));
+        String oldHash = new de.jare.rewisp.snapshot.ContentHasher()
+                .sha256(de.jare.rewisp.util.SourceFiles.readText(file));
+
+        Thread.sleep(50);
+        Files.writeString(file, "class U { int x; }");
+
+        assertThrows(IllegalArgumentException.class,
+                () -> FingerprintValidator.validateAgainstDisk(entry, file, null, oldHash));
+    }
+
     private static ProjectEntry makeEntry(Map<Path, Fingerprint> fingerprints) {
         return new ProjectEntry(
             "test-project", "test-project", Instant.now().plusSeconds(600),

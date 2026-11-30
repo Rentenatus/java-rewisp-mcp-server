@@ -117,7 +117,12 @@ public class CheckProjectDirtyTool extends BaseProjectTool {
           .append(report.filesChecked()).append(" file(s).\n\n");
         if (!external) {
             sb.append("> ✅ **No external changes** — ").append(report.filesChecked())
-              .append(" source files checked against the baseline.\n");
+              .append(" source files checked against the baseline.");
+            if (report.metadataVerified()) {
+                sb.append(" (metadata-verified: size/mtime unchanged, content hashes not recomputed;")
+                  .append(" `-Drewisp.dirty.metadataFastPath=false` forces full hashing)");
+            }
+            sb.append("\n");
         } else {
             sb.append("> ⚠️ **External changes detected** — ").append(report.filesChecked())
               .append(" source files on disk: ").append(report.changed().size()).append(" changed, ")

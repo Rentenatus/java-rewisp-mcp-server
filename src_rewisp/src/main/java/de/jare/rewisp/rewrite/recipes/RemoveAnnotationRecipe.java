@@ -160,7 +160,7 @@ public class RemoveAnnotationRecipe extends Recipe {
 
             /** Removes the target annotation from the list (simple name match). */
             private List<J.Annotation> filterAnnotations(List<J.Annotation> annotations) {
-                String simple = simpleName(annotation);
+                String simple = RecipeSupport.simpleName(annotation);
                 List<J.Annotation> filtered = new ArrayList<>();
                 for (J.Annotation a : annotations) {
                     if (!simple.equals(a.getSimpleName())) {
@@ -198,13 +198,6 @@ public class RemoveAnnotationRecipe extends Recipe {
                 return getCursor().firstEnclosing(J.MethodDeclaration.class) != null;
             }
 
-            private static String simpleName(String name) {
-                if (name == null) {
-                    return "";
-                }
-                int dot = name.lastIndexOf('.');
-                return dot >= 0 ? name.substring(dot + 1) : name;
-            }
         };
     }
 }

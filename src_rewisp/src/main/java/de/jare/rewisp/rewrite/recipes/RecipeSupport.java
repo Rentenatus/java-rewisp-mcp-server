@@ -135,8 +135,9 @@ public final class RecipeSupport {
         return simpleName(className).equals(c.getSimpleName());
     }
 
-    /** Last segment of a qualified name. */
+    /** Last segment of a qualified name; {@code ""} for {@code null} (AP-8.2: replaces the per-recipe copies). */
     public static String simpleName(String qualified) {
+        if (qualified == null) return "";
         return qualified.substring(qualified.lastIndexOf('.') + 1);
     }
 

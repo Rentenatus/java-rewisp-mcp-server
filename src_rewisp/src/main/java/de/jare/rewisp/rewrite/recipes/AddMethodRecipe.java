@@ -153,7 +153,7 @@ public class AddMethodRecipe extends Recipe {
                     return false;
                 }
                 return methodName.equals(enclosing.getSimpleName())
-                        && simpleTypeName(returnType).equals(enclosing.getSimpleName());
+                        && RecipeSupport.eraseType(returnType).equals(enclosing.getSimpleName());
             }
 
             /** Removes the dummy return type and sets the constructor name. */
@@ -231,17 +231,6 @@ public class AddMethodRecipe extends Recipe {
                     src.append(" {\n}");
                 }
                 return src.toString();
-            }
-
-            /** Reduces a type reference to the simple name (generics + package). */
-            private static String simpleTypeName(String type) {
-                if (type == null) return "";
-                String t = type.trim();
-                int lt = t.indexOf('<');
-                if (lt >= 0) t = t.substring(0, lt).trim();
-                int lastDot = t.lastIndexOf('.');
-                if (lastDot >= 0) t = t.substring(lastDot + 1);
-                return t;
             }
 
             private List<String> splitImports() {
