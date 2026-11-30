@@ -99,6 +99,60 @@ Fixed (each red-first with regression tests unless noted):
 ### Version 1.1.0
 - Groups 7 and 8 completed.
 
+## Archive — resolved deep-review bugs N54–N108 (fixed 2026-11-30)
+
+Registered from [`docs/review/DR-deep-review-2026-11-30.md`](docs/review/DR-deep-review-2026-11-30.md).
+Fix details + regression tests: section "Unreleased" above (2026-11-30). Live-verified against the
+running 1.1.3 server in sandbox projects: N54/N55/N56/N57/N59/N60/N61/N67/N70/N77/N102/N105.
+Still open (LOW, tracked in [docs/BUGS.md](docs/BUGS.md)): N81–N84, N85–N96, N97–N101, N103, N106, N109–N114.
+
+#### High — security / data loss
+
+| No. | Finding | Reference | Plan |
+|-----|---------|-----------|------|
+| N54 ✅ | **HIGH** Lombok version string from pom/gradle is unvalidated (`[^<\s]+`): path traversal out of `~/.rewisp/lombok` via `LOMBOK_CACHE_DIR.resolve("lombok-"+v+".jar")` + `Files.copy(REPLACE_EXISTING)` (arbitrary overwrite with downloaded bytes), download-URL path manipulation, delombok dest dir traversable with unguarded `deleteRecursively`, jar then placed on `java -cp` → code execution. Triggered by loading a crafted Lombok project (auto-delombok default ON); no checksum on download | DR:H-01 | — |
+| N55 ✅ | **HIGH** delomboked projects: edit write targets resolve into the throwaway temp dir (`entry.projectDir()` = `~/.rewisp/delombok/...`, explicitly allowed by `isInsideProject`) while commit writes `originalProjectDir` — edit tools report success, the change is lost at cleanup (silent data loss; also affects `add_class`/`add_package`/`move_class`/class rename) | DR:H-02 | — |
+
+#### Medium — behavior (correctness / robustness / operability)
+
+| No. | Finding | Reference | Plan |
+|-----|---------|-----------|------|
+| N56 ✅ | metadata fast-path blind spot also in the AP-10.2 read refresh: a content change preserving size+mtime stays stale forever without hint (`probeDiskChanged` hashes nothing; the `-D` escape hatch exists only for `check_project_dirty`) | DR:M-01 | — |
+| N57 ✅ | empty baseline snapshot is discarded on disk refresh → externally added `.java` files after loading a source-less project stay invisible (inconsistent with `baselineMissing` handling in `checkDirty`) | DR:M-02 | — |
+| N58 ✅ | mtime-only change (touch) triggers a full capture+hash on every read, result discarded before `setSnapshot` → permanent full scans per read on large projects | DR:M-03 | — |
+| N59 ✅ | `check_project_dirty` reports a mere fingerprint mismatch (touch) on own edit files as `CONTENT_CHANGED` — no hash confirm on this reporting path | DR:M-04 | — |
+| N60 ✅ | `gradle/libs.versions.toml` missing from `ProjectLayout.GRADLE_CONFIG_FILES` → BuildContext cache not invalidated → stale classpath | DR:M-05 | — |
+| N61 ✅ | D2 pre-write compile check bypassable (delomboked projects, broken baseline, >3000 sources, `-Dedit.validate=false`); recipes can emit non-compiling code (empty body → `;`, `abstract` in concrete class, `private` field in interface) | DR:M-06 | — |
+| N62 ✅ | `GradleBuildResolver.parseClasspathJars:272` — uncaught `InvalidPathException` escapes to the tool layer | DR:M-07 | — |
+| N63 ✅ | network policy not enforced on the Lombok path (offline always falls back to online); Lombok download without SHA-256/signature check | DR:M-08 | — |
+| N64 ✅ | `RecipeSupport.matchesClass` simple-name fallback also on resolved, non-matching types → a nested class with the same simple name matches too | DR:M-09 | — |
+| N65 ✅ | `rename_symbol scope=class` (non-transaction): `moveFile` without markDirty/updateEntry → the class disappears from snapshot/model until the next full recapture (verified already covered — regression test `RenameClassDirtyTest` only, no code change) | DR:M-10 | — |
+| N66 ✅ | `EditManager.removedFiles` is global and cleared only on `hardReset()` → after delete → unload/reload the fingerprint check for that path is skipped (lost update) | DR:M-11 | — |
+| N67 ✅ | recipe-driven write path (`EditPipeline.commit`/`writeAll`) without containment check — absolute/`..` keys from a classpath YAML recipe would write outside the project (defense-in-depth) | DR:M-12 | — |
+| N68 ✅ | `EditPipeline.commit` without precheck (6 operations): multi-file writes sequential, no up-front validation, no finally-updateEntry → partial write + stale fingerprints | DR:M-13 | — |
+| N69 ✅ | URL download / git clone in `load_java_project` without timeout or size limit under the global ProjectLock → a hanging URL freezes all mutating tools | DR:M-14 | — |
+| N70 ✅ | `workspace.allowedRoots` allowlist deliberately not applied to http(s) sources → SSRF / execution of the remote project's build scripts (submodules cloned) — RCE by design, only partially documented | DR:M-15 | — |
+| N71 ✅ | stdout contract test covers only server start; a third-party `System.out` during tool execution would corrupt the JSON-RPC stream (own code is clean, libs untested) | DR:M-16 | — |
+
+#### Medium — docs / tests / duplication
+
+| No. | Finding | Reference | Plan |
+|-----|---------|-----------|------|
+| N72 ✅ | `RewriteEdit` construction block duplicated 12× across 9 Operations classes | DR:M-17 | — |
+| N73 ✅ | README says "19 tools (9 lifecycle + 10 analysis)" — the code registers 38 (10+10+13+5) | DR:M-18 | — |
+| N74 ✅ | API-REFERENCE statistics table sums to 37 (header and lifecycle table correctly say 38 / 10) | DR:M-19 | — |
+| N75 ✅ | TESTING.md stale: actual 889 `@Test` in 166 files, 0 `@Disabled`; "11 @Disabled" / "7× assertTrue(true)" no longer true | DR:M-20 | — |
+| N76 ✅ | 3 vacuous tests in `OpenRewriteEngineImplTest` (reference non-existent `RenameMethodRecipe`; exception swallowed inside `assertDoesNotThrow`) | DR:M-21 | — |
+| N77 ✅ | log injection: client/project-controlled strings with `\n` logged unsanitized (`ToolCallGuard.summarize`/`detail`, `BaseTool.domainError`) → forged DONE lines in mcp-server.log | DR:M-22 | — |
+
+#### Low — hygiene / hardening
+
+| No. | Finding | Reference | Plan |
+|-----|---------|-----------|------|
+| N78–N80 ✅ | snapshot/watcher: OVERFLOW silently dropped; RuntimeException from `take()` ends the watch loop; unused scheduler | DR:L-01…L-03 | — |
+| N102, N104, N105, N107 ✅ | MCP: `arg()` NPE on missing `arguments`; `java.lang.Error` not caught; enum/bool typos swallowed; temp base not cleaned | DR:L-25, L-27, L-28, L-30 | — |
+| N108 ✅ | 9 dead private members + the `SnapshotListener` mechanism | DR:L-31 | — |
+
 ## Archive — resolved review bugs N1–N53 (all fixed by 2026-11-30)
 
 | No. | Finding | Reference | Plan |
