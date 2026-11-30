@@ -73,6 +73,9 @@ The tools `find_unused_code`, `find_unreachable_code`, `find_deprecated_usages` 
 
 ## Changelog
 
+### 2026-11-30
+- AP-9.8 (REVIEW-PLAN row 9.8, BT:T-10) dead-code test cleanup completed/verified: the dead classes (`SpoonEngineImpl`, `SpoonAnalysisCache`, `EffectiveSourceOverlay`, `MetricsCollector`, `EditEventBus`/event package) and their tests were already deleted together with the code in phases 6.5/6.11–6.13/8.3; grep-verified that no references remain. Last dangling reference fixed: `{@link DirtyChecker#checkDirtyFullScan}` in `DirtyCheckTest` Javadoc → `checkDirtyAgainstSnapshot`.
+
 ### 2026-11-29
 - Version set to **1.1.3** (root `pom.xml` + parent references in `src_rewisp`/`src_mcp`; `version.properties` follows via `${project.version}`; current-version headers updated in README, API-REFERENCE, ARCHITEKTUR, REVIEW-PLAN, ROADMAP and `docs/review/RT-root-build-config.md`).
 - `list_loaded_projects` (status) now also prints the MCP server version (`**MCP Server Version:** …`), same line as `check_project_dirty`/`project_refresh_build` already do; regression test `ListLoadedProjectsVersionTest` (2 tests).

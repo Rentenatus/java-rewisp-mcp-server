@@ -37,7 +37,7 @@ import de.jare.rewisp.snapshot.DirtyCheckResult;
 
 /**
  * Tests for dirty-check helpers in {@link BaseEditTool}: {@code formatExpiredWarning},
- * {@code formatDirtyWarning}, {@code DirtyCheckResult}, and {@link DirtyChecker#checkDirtyFullScan}.
+ * {@code formatDirtyWarning}, {@code DirtyCheckResult}, and {@link de.jare.rewisp.snapshot.DirtyChecker#checkDirtyAgainstSnapshot}.
  *
  * @author Janusch Rentenatus
  */
