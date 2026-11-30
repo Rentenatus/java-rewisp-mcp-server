@@ -75,6 +75,8 @@ The tools `find_unused_code`, `find_unreachable_code`, `find_deprecated_usages` 
 
 ### 2026-11-30
 - AP-9.8 (REVIEW-PLAN row 9.8, BT:T-10) dead-code test cleanup completed/verified: the dead classes (`SpoonEngineImpl`, `SpoonAnalysisCache`, `EffectiveSourceOverlay`, `MetricsCollector`, `EditEventBus`/event package) and their tests were already deleted together with the code in phases 6.5/6.11–6.13/8.3; grep-verified that no references remain. Last dangling reference fixed: `{@link DirtyChecker#checkDirtyFullScan}` in `DirtyCheckTest` Javadoc → `checkDirtyAgainstSnapshot`.
+- AP-5.28 (REVIEW-PLAN row 5.28, BT:D-02/D-03/D-06/C-02/C-04) finished: removed the never-read `ResolveOptions.includeTestClasspath` (incl. 11 test call sites); uniform source-root classification — new `ProjectBuildHelpers.mavenSourceDirs` (root + all modules with `pom.xml`, depth 3, shared walker with `gradleSourceDirs`) and `findSourceDirs` now returns all module roots for Maven **and** Gradle; 4 new `MavenSourceDirsTest` cases, `GradleSourceDirsTest`/`MultiSourceRootTest` green.
+- Docs reconciliation: all N-rows in `BUGS.md` marked ✅ via their AP rows in REVIEW-PLAN (none unmarked left); REVIEW-PLAN rows 5.28 and 9.8 closed.
 
 ### 2026-11-29
 - Version set to **1.1.3** (root `pom.xml` + parent references in `src_rewisp`/`src_mcp`; `version.properties` follows via `${project.version}`; current-version headers updated in README, API-REFERENCE, ARCHITEKTUR, REVIEW-PLAN, ROADMAP and `docs/review/RT-root-build-config.md`).

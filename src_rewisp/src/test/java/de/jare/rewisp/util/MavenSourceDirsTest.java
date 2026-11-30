@@ -1,0 +1,99 @@
+/*
+ * MIT License
+ *
+ * Copyright (c) 2026 Janusch Rentenatus
+ */
+
+package de.jare.rewisp.util;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Set;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import de.jare.rewisp.BuildDetector;
+
+/**
+ * AP-5.28: uniform source-root classification — Maven multi-module projects expose the
+ * {@code src/main/java} of the root and of every module, exactly like
+ * {@link ProjectBuildHelpers#gradleSourceDirs(Path)} does for Gradle.
+ *
+ * @author Janusch Rentenatus
+ */
+class MavenSourceDirsTest {
+
+    private static void java(Path file, String cls) throws Exception {
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, "package p;\npublic class " + cls + " {}\n");
+    }
+
+    private static Path project(Path dir) throws Exception {
+        Files.writeString(dir.resolve("pom.xml"), "<project><modules><module>module-a</module></modules></project>\n");
+        java(dir.resolve("src/main/java/p/Root.java"), "Root");
+        java(dir.resolve("src/test/java/p/RootTest.java"), "RootTest");
+        Files.createDirectories(dir.resolve("module-a"));
+        Files.writeString(dir.resolve("module-a/pom.xml"), "<project/>\n");
+        java(dir.resolve("module-a/src/main/java/p/ModA.java"), "ModA");
+        java(dir.resolve("module-a/src/test/java/p/ModATest.java"), "ModATest");
+        java(dir.resolve("module-a/target/generated/p/Gen.java"), "Gen");
+        Files.createDirectories(dir.resolve("docs/src/main/java")); // kein Modul: kein pom.xml
+        return dir;
+    }
+
+    private static BuildDetector.BuildInfo buildInfo(BuildDetector.BuildType type, Path root) {
+        return new BuildDetector.BuildInfo(type, "test", root, List.of());
+    }
+
+    @Test
+    void mavenSourceDirsAreTheMainDirsOfRootAndModules(@TempDir Path tmp) throws Exception {
+        Path dir = project(tmp);
+
+        List<Path> dirs = ProjectBuildHelpers.mavenSourceDirs(dir);
+
+        assertEquals(Set.of(dir.resolve("src/main/java"), dir.resolve("module-a/src/main/java")),
+                Set.copyOf(dirs), dirs.toString());
+    }
+
+    @Test
+    void findSourceDirsUsesModuleRootsForMaven(@TempDir Path tmp) throws Exception {
+        Path dir = project(tmp);
+
+        List<Path> dirs = ProjectBuildHelpers.findSourceDirs(dir, buildInfo(BuildDetector.BuildType.MAVEN, dir));
+
+        assertEquals(Set.of(dir.resolve("src/main/java"), dir.resolve("module-a/src/main/java")),
+                Set.copyOf(dirs), dirs.toString());
+    }
+
+    @Test
+    void findSourceDirsUsesModuleRootsForGradle(@TempDir Path tmp) throws Exception {
+        Path dir = tmp.resolve("gradle-proj");
+        Files.createDirectories(dir);
+        Files.writeString(dir.resolve("build.gradle"), "plugins { id 'java' }\n");
+        java(dir.resolve("src/main/java/p/Root.java"), "Root");
+        Files.createDirectories(dir.resolve("module-b"));
+        Files.writeString(dir.resolve("module-b/build.gradle"), "plugins { id 'java' }\n");
+        java(dir.resolve("module-b/src/main/java/p/ModB.java"), "ModB");
+
+        List<Path> dirs = ProjectBuildHelpers.findSourceDirs(dir, buildInfo(BuildDetector.BuildType.GRADLE, dir));
+
+        assertEquals(Set.of(dir.resolve("src/main/java"), dir.resolve("module-b/src/main/java")),
+                Set.copyOf(dirs), dirs.toString());
+    }
+
+    @Test
+    void findSourceDirsMavenFallsBackToSingleRoot(@TempDir Path tmp) throws Exception {
+        Path dir = tmp.resolve("maven-single");
+        Files.createDirectories(dir.resolve("src/main/java/p"));
+        // no pom.xml anywhere: mavenSourceDirs still contains the root (dir.equals(root))
+        java(dir.resolve("src/main/java/p/Only.java"), "Only");
+        List<Path> dirs = ProjectBuildHelpers.findSourceDirs(dir, buildInfo(BuildDetector.BuildType.MAVEN, dir));
+
+        assertTrue(dirs.contains(dir.resolve("src/main/java")), dirs.toString());
+    }
+}

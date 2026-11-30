@@ -21,8 +21,8 @@ class ResolveOptionsNetworkTest {
     @Test
     void gradleGetsOfflineUnlessNetworkAccessIsAllowed() {
         java.util.List<String> base = java.util.List.of("properties", "--quiet", "--no-daemon");
-        ResolveOptions offline = new ResolveOptions(false, 120, 1000, false);
-        ResolveOptions online = new ResolveOptions(false, 120, 1000, true);
+        ResolveOptions offline = new ResolveOptions(120, 1000, false);
+        ResolveOptions online = new ResolveOptions(120, 1000, true);
 
         java.util.List<String> offlineArgs = GradleBuildResolver.withNetworkPolicy(base, offline);
         assertTrue(offlineArgs.contains("--offline"), offlineArgs.toString());

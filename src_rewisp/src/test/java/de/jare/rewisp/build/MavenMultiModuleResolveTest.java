@@ -66,7 +66,7 @@ class MavenMultiModuleResolveTest {
 
     private BuildContext resolve(String failingDirs) throws Exception {
         String mvn = FakeMaven.install(tempDir.resolve("bin"), failingDirs);
-        return new MavenBuildResolver(mvn, GOALS).resolve(project, new ResolveOptions(false, 120, 1_000_000, false));
+        return new MavenBuildResolver(mvn, GOALS).resolve(project, new ResolveOptions(120, 1_000_000, false));
     }
 
     @Test

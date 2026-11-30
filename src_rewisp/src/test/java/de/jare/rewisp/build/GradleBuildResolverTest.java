@@ -124,13 +124,13 @@ class GradleBuildResolverTest {
         Files.writeString(testProjectDir.resolve("build.gradle"), "plugins { id 'java' }\n");
         FakeGradle.install(testProjectDir, PROPERTIES, DEPENDENCIES, 0, false);
 
-        resolver.resolve(testProjectDir, new ResolveOptions(false, 60, 1_000_000, false));
+        resolver.resolve(testProjectDir, new ResolveOptions(60, 1_000_000, false));
         String offline = FakeGradle.calls(testProjectDir);
         assertTrue(offline.contains("properties") && offline.contains("rewispClasspath"), offline);
         assertTrue(offline.contains("--offline"), offline);
 
         Files.delete(testProjectDir.resolve("args.log"));
-        resolver.resolve(testProjectDir, new ResolveOptions(false, 60, 1_000_000, true));
+        resolver.resolve(testProjectDir, new ResolveOptions(60, 1_000_000, true));
         assertFalse(FakeGradle.calls(testProjectDir).contains("--offline"), FakeGradle.calls(testProjectDir));
     }
 
@@ -180,7 +180,7 @@ class GradleBuildResolverTest {
         FakeGradle.install(testProjectDir, PROPERTIES, DEPENDENCIES, 0, true);
 
         BuildResolutionException e = assertThrows(BuildResolutionException.class,
-                () -> resolver.resolve(testProjectDir, new ResolveOptions(false, 1, 1_000_000, false)));
+                () -> resolver.resolve(testProjectDir, new ResolveOptions(1, 1_000_000, false)));
         assertEquals(BuildResolutionErrorCode.TIMEOUT, e.errorCode());
     }
 

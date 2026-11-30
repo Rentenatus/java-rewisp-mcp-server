@@ -62,7 +62,7 @@ class MavenBuildResolverTest {
         // resolve tries help:effective-pom first — with empty allowlist, it's rejected immediately
         BuildResolutionException ex = assertThrows(
                 BuildResolutionException.class,
-                () -> resolver.resolve(tempDir, new ResolveOptions(false, 30, 1_000_000, false))
+                () -> resolver.resolve(tempDir, new ResolveOptions(30, 1_000_000, false))
         );
         assertEquals("GOAL_NOT_ALLOWED", ex.code());
     }
@@ -72,7 +72,7 @@ class MavenBuildResolverTest {
         org.junit.jupiter.api.Assumptions.assumeTrue(isMvnAvailable(), "mvn not in PATH");
         MavenBuildResolver resolver = new MavenBuildResolver();
         BuildContext ctx = assertDoesNotThrow(
-                () -> resolver.resolve(moduleA, new ResolveOptions(false, 120, 10_000_000, true))
+                () -> resolver.resolve(moduleA, new ResolveOptions(120, 10_000_000, true))
         );
         assertNotNull(ctx);
         assertEquals("MAVEN", ctx.buildSystem());
@@ -89,7 +89,7 @@ class MavenBuildResolverTest {
         // 0 second timeout — process cannot finish instantly
         BuildResolutionException ex = assertThrows(
                 BuildResolutionException.class,
-                () -> resolver.resolve(moduleA, new ResolveOptions(false, 0, 10_000_000, true))
+                () -> resolver.resolve(moduleA, new ResolveOptions(0, 10_000_000, true))
         );
         assertEquals("TIMEOUT", ex.code());
     }
@@ -107,7 +107,7 @@ class MavenBuildResolverTest {
         MavenBuildResolver resolver = new MavenBuildResolver();
         BuildResolutionException ex = assertThrows(
                 BuildResolutionException.class,
-                () -> resolver.resolve(tempDir, new ResolveOptions(false, 60, 10_000_000, false))
+                () -> resolver.resolve(tempDir, new ResolveOptions(60, 10_000_000, false))
         );
         // Could be BUILD_FAILED or IO_ERROR depending on environment
         assertNotNull(ex.code());

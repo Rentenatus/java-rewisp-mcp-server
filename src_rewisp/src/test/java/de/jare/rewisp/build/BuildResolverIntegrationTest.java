@@ -74,7 +74,7 @@ class BuildResolverIntegrationTest {
 
         MavenBuildResolver resolver = new MavenBuildResolver();
         BuildContext ctx = assertDoesNotThrow(
-                () -> resolver.resolve(moduleB, new ResolveOptions(false, 120, 10_000_000, true))
+                () -> resolver.resolve(moduleB, new ResolveOptions(120, 10_000_000, true))
         );
 
         assertFalse(ctx.modules().isEmpty(), "Should have at least one module");
@@ -92,7 +92,7 @@ class BuildResolverIntegrationTest {
         org.junit.jupiter.api.Assumptions.assumeTrue(isMvnAvailable(), "mvn not in PATH");
 
         MavenBuildResolver resolver = new MavenBuildResolver();
-        ResolveOptions options = new ResolveOptions(false, 120, 10_000_000, true);
+        ResolveOptions options = new ResolveOptions(120, 10_000_000, true);
 
         BuildContext ctx1 = assertDoesNotThrow(() -> resolver.resolve(moduleA, options));
         BuildContext ctx2 = assertDoesNotThrow(() -> resolver.resolve(moduleA, options));

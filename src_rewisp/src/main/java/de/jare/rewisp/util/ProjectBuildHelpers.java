@@ -259,8 +259,15 @@ public final class ProjectBuildHelpers {
      * {@link #findSourceDir} when nothing matches, i.e. at most the previous behavior.
      */
     public static List<Path> findSourceDirs(Path projectDir, BuildDetector.BuildInfo buildInfo) {
-        if (buildInfo.type() == BuildDetector.BuildType.MAVEN || buildInfo.type() == BuildDetector.BuildType.GRADLE) {
-            return List.of(findSourceDir(projectDir, buildInfo));
+        // AP-5.28: uniform classification for build projects — all module source roots,
+        // same as the launcher already does for Gradle (RAW/IntelliJ projects below, N50)
+        if (buildInfo.type() == BuildDetector.BuildType.MAVEN) {
+            List<Path> roots = mavenSourceDirs(projectDir);
+            return roots.isEmpty() ? List.of(findSourceDir(projectDir, buildInfo)) : roots;
+        }
+        if (buildInfo.type() == BuildDetector.BuildType.GRADLE) {
+            List<Path> roots = gradleSourceDirs(projectDir);
+            return roots.isEmpty() ? List.of(findSourceDir(projectDir, buildInfo)) : roots;
         }
         Set<Path> roots = new LinkedHashSet<>(imlSourceFolders(projectDir));
         if (roots.isEmpty()) {
@@ -340,12 +347,31 @@ public final class ProjectBuildHelpers {
      */
     public static List<Path> gradleSourceDirs(Path projectDir) {
         List<Path> result = new ArrayList<>();
-        collectGradleSourceDirs(projectDir, projectDir, 0, result);
+        collectModuleSourceDirs(projectDir, projectDir, 0, result,
+                Set.copyOf(ProjectLayout.GRADLE_BUILD_FILES), GRADLE_SKIPPED_DIRS);
         return result;
     }
 
-    private static void collectGradleSourceDirs(Path root, Path dir, int depth, List<Path> out) {
-        boolean hasBuildFile = ProjectLayout.GRADLE_BUILD_FILES.stream().anyMatch(f -> Files.isRegularFile(dir.resolve(f)));
+    /** Directories that are never entered when searching for Maven modules. */
+    private static final Set<String> MAVEN_SKIPPED_DIRS =
+            Set.of("target", "build", "out", "node_modules", "src");
+
+    /**
+     * The Java main source directories of a Maven project: {@code src/main/java} of the root project
+     * and of every module (directory with its own {@code pom.xml}, up to depth 3) — the same
+     * classification as {@link #gradleSourceDirs(Path)} (AP-5.28). Test sources and build
+     * outputs are not included.
+     */
+    public static List<Path> mavenSourceDirs(Path projectDir) {
+        List<Path> result = new ArrayList<>();
+        collectModuleSourceDirs(projectDir, projectDir, 0, result,
+                Set.of(ProjectLayout.POM_FILE), MAVEN_SKIPPED_DIRS);
+        return result;
+    }
+
+    private static void collectModuleSourceDirs(Path root, Path dir, int depth, List<Path> out,
+                                                Set<String> buildFiles, Set<String> skippedDirs) {
+        boolean hasBuildFile = buildFiles.stream().anyMatch(f -> Files.isRegularFile(dir.resolve(f)));
         Path main = dir.resolve(ProjectLayout.MAIN_JAVA_DIR);
         if ((dir.equals(root) || hasBuildFile) && Files.isDirectory(main)) {
             out.add(main);
@@ -354,8 +380,8 @@ public final class ProjectBuildHelpers {
         try (var children = Files.list(dir)) {
             for (Path child : (Iterable<Path>) children.sorted()::iterator) {
                 String name = child.getFileName().toString();
-                if (Files.isDirectory(child) && !name.startsWith(".") && !GRADLE_SKIPPED_DIRS.contains(name)) {
-                    collectGradleSourceDirs(root, child, depth + 1, out);
+                if (Files.isDirectory(child) && !name.startsWith(".") && !skippedDirs.contains(name)) {
+                    collectModuleSourceDirs(root, child, depth + 1, out, buildFiles, skippedDirs);
                 }
             }
         } catch (IOException e) {
