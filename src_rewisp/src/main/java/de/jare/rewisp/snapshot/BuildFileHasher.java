@@ -54,6 +54,7 @@ public final class BuildFileHasher {
         ContentHasher hasher = new ContentHasher();
         List<String> names = new ArrayList<>(List.of(ProjectLayout.POM_FILE));
         names.addAll(ProjectLayout.GRADLE_CONFIG_FILES);
+        names.add(ProjectLayout.GRADLE_VERSION_CATALOG_PATH); // N60: version catalog invalidates the build context
         for (String name : names) {
             put(out, hasher, name, projectRoot.resolve(name));
         }

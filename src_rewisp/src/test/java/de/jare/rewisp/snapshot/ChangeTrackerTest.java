@@ -96,4 +96,15 @@ class ChangeTrackerTest {
         assertTrue(state.clearBuildDirtyIfUnchanged(state.buildDirtyVersion()));
         assertFalse(state.isBuildModelDirty());
     }
+
+    /** N78: OVERFLOW (lost events, no path) conservatively marks the build configuration as changed. */
+    @Test
+    void overflow_marksBuildConfigurationDirty() {
+        assertFalse(state.isBuildModelDirty());
+
+        tracker.onOverflow("p");
+
+        assertTrue(state.isBuildModelDirty(), "OVERFLOW must mark the build dirty (conservative)");
+        tracker.onOverflow("unknown"); // must not throw
+    }
 }

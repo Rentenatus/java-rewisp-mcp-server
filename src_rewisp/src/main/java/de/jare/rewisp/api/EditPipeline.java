@@ -55,11 +55,24 @@ public final class EditPipeline {
     public record Outcome(ProjectEntry entry, RewriteResult preview, boolean dryRun, ProjectSnapshot dryRunSnapshot) {
     }
 
+    /**
+     * N67 (DR:M-12): resolves a recipe/caller-produced write target against the project root and
+     * rejects anything outside the project (absolute paths, {@code ..}) with SECURITY_ERROR.
+     */
+    static Path checkedWriteTarget(ProjectEntry entry, Path key) {
+        Path resolved = PathUtils.resolveReal(entry.originalProjectDir(), key);
+        if (!EditSupport.isInsideProject(entry, resolved)) {
+            throw new RewispException(ErrorType.SECURITY_ERROR,
+                    "Write target outside the project rejected: " + key, Map.of());
+        }
+        return resolved;
+    }
+
     /** Checks that the project is editable. */
     public static ProjectEntry requireEditable(ProjectEntry entry) {
         if (!entry.editable()) {
             throw new IllegalArgumentException(
-                    "Project '" + entry.name() + "' is read-only (loaded from JAR or with editable=false). "
+                    "Project '" + entry.name() + "' is read-only (loaded from JAR, delomboked, or with editable=false). "
                     + "Edit tools are not available.");
         }
         return entry;
@@ -151,16 +164,24 @@ public final class EditPipeline {
             throws IOException {
         Map<Path, String> writes = new LinkedHashMap<>();
         for (var changed : preview.changedFiles().entrySet()) {
-            writes.put(PathUtils.resolveReal(entry.originalProjectDir(), changed.getKey()),
-                    changed.getValue().content());
+            // N67 (DR:M-12): recipe-produced keys are trusted today only because they happen to be
+            // relative in-project paths — reject anything that resolves outside the project
+            writes.put(checkedWriteTarget(entry, changed.getKey()), changed.getValue().content());
         }
         if (edit.precheckFingerprints()) {
             entry = writeAll(entry, editManager, writes);
         } else {
-            for (var w : writes.entrySet()) {
-                entry = editManager.writeFile(entry, w.getKey(), w.getValue(), null);
+            // N68: without up-front precheck a later write can fail mid-way — adopt the entry in
+            // a finally anyway, so fingerprint/dirty tracking stays correct afterwards
+            ProjectEntry current = entry;
+            try {
+                for (var w : writes.entrySet()) {
+                    current = editManager.writeFile(current, w.getKey(), w.getValue(), null);
+                }
+            } finally {
+                manager.updateEntry(current);
             }
-            manager.updateEntry(entry);
+            entry = current;
         }
         editManager.logEdit(edit.logEntry());
         return entry;
@@ -222,6 +243,11 @@ public final class EditPipeline {
     public ProjectEntry writeAll(ProjectEntry entry, EditManager editMgr, Map<Path, String> writes)
             throws IOException {
         for (Path file : writes.keySet()) {
+            // N67: last line of defense — never write outside the project, whatever the caller resolved
+            if (!EditSupport.isInsideProject(entry, file)) {
+                throw new RewispException(ErrorType.SECURITY_ERROR,
+                        "Write target outside the project rejected: " + file, Map.of());
+            }
             if (!editMgr.isRemovedByEdit(file)) {
                 FingerprintValidator.validateAgainstDisk(entry, file, null, editMgr.baselineContentHash(entry, file));
             }

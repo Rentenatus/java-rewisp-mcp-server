@@ -123,6 +123,17 @@ public class ProjectManager {
     }
 
     /**
+     * N55 (DR:H-02): delomboked projects are analyzed in a throwaway temp copy
+     * ({@code ~/.rewisp/delombok/...}), while commits write to {@code originalProjectDir} —
+     * edit targets resolved against the temp dir would be silently lost. Therefore delomboked
+     * projects are read-only, like JAR sources.
+     */
+    static boolean computeEditable(boolean isJar, boolean delomboked, Boolean editableOverride) {
+        if (isJar || delomboked) return false;
+        return editableOverride != null ? editableOverride : true;
+    }
+
+    /**
      * Loads a Java project with explicit editable flag and optional delombok.
      * JAR sources are hard-locked to editable=false regardless of the requested value.
      */
@@ -236,7 +247,10 @@ public class ProjectManager {
             cleanupSpoonClasspathDumps(projectDir);
 
             boolean isJar = source != null && source.toLowerCase().endsWith(".jar");
-            boolean editable = isJar ? false : (editableOverride != null ? editableOverride : true);
+            boolean editable = computeEditable(isJar, delomboked, editableOverride);
+            if (delomboked && !editable) {
+                LOG.info("Project '{}' was delomboked: edits disabled (analysis dir is a temp copy, N55)", name);
+            }
             int modulesDetected = ProjectBuildHelpers.countModules(projectDir, buildInfo);
             int modulesLoaded = 1;
 

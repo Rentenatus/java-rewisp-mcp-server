@@ -110,6 +110,11 @@ public final class ProjectCleanupHelper {
         if (editManager != null && entry.name() != null) {
             editManager.resetBackup(entry.name());
         }
+        // N66: stale "removed by edit" markers of this project must not survive unload/reload
+        if (editManager != null) {
+            editManager.clearRemovedFilesUnder(entry.originalProjectDir());
+            editManager.clearRemovedFilesUnder(entry.projectDir());
+        }
     }
 
     /**

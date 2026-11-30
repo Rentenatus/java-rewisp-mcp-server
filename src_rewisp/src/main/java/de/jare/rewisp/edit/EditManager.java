@@ -33,6 +33,7 @@ import java.util.Optional;
 
 
 import de.jare.rewisp.model.ProjectEntry;
+import de.jare.rewisp.snapshot.ContentHasher;
 import de.jare.rewisp.util.PathUtils;
 import de.jare.rewisp.util.SourceFiles;
 
@@ -80,6 +81,19 @@ public class EditManager implements de.jare.rewisp.snapshot.TransactionOverlay {
     private final Map<Path, Charset> charsetHints = new ConcurrentHashMap<>();
     private final Set<Path> removedFiles = ConcurrentHashMap.newKeySet();
 
+    /**
+     * N59: content hash of each own write (canonical path -> SHA-256 of the written content).
+     * Lets the dirty report confirm a fingerprint mismatch of an own file against the content we
+     * actually wrote — a pure touch (mtime only) is then not reported as CONTENT_CHANGED.
+     */
+    private final Map<Path, String> writtenContentHashes = new ConcurrentHashMap<>();
+    private final ContentHasher hasher = new ContentHasher();
+
+    /** N59: hash of the content this manager last wrote to {@code file}, or null. */
+    public String writtenContentHash(Path file) {
+        return file == null ? null : writtenContentHashes.get(PathUtils.canonical(file));
+    }
+
     /** AP-8.5: lookup of the baseline content hash (snapshot) per file, wired by ProjectManager; null = conservative mode. */
     private java.util.function.BiFunction<ProjectEntry, Path, String> baselineContentHashLookup;
 
@@ -95,6 +109,18 @@ public class EditManager implements de.jare.rewisp.snapshot.TransactionOverlay {
     /** true when the file was removed by an edit of this manager and not written again yet. */
     public boolean isRemovedByEdit(Path file) {
         return file != null && removedFiles.contains(PathUtils.canonical(file));
+    }
+
+    /**
+     * N66 (DR:M-11): drops {@code removedFiles} entries below {@code root}. Called when a
+     * project is unloaded/reloaded/replaced — the fresh entry registers fresh fingerprints,
+     * so a stale "removed by edit" marker must not skip fingerprint validation for that path.
+     */
+    public void clearRemovedFilesUnder(Path root) {
+        if (root == null) return;
+        Path canonicalRoot = PathUtils.canonical(root);
+        removedFiles.removeIf(p -> p.startsWith(canonicalRoot));
+        writtenContentHashes.keySet().removeIf(p -> p.startsWith(canonicalRoot));
     }
 
     /**
@@ -181,6 +207,8 @@ public class EditManager implements de.jare.rewisp.snapshot.TransactionOverlay {
 
         // Datei existiert wieder: Fingerprint wird unten neu gesetzt
         removedFiles.remove(PathUtils.canonical(file));
+        // N59: remember the hash of the written content for the dirty-report confirm
+        writtenContentHashes.put(PathUtils.canonical(file), hasher.sha256(adaptedContent));
 
         // 5. Mark the edited file dirty (per-file model staleness) and track it
         //    for per-file fingerprint skipping (editedFiles).
@@ -254,8 +282,21 @@ public class EditManager implements de.jare.rewisp.snapshot.TransactionOverlay {
         }
         transactionState.commit(result.committedFiles(), result.committedDeletions());
         txBaselines.clear();
-        result.committedDeletions().forEach(f -> removedFiles.add(PathUtils.canonical(f)));
-        result.committedFiles().forEach(f -> removedFiles.remove(PathUtils.canonical(f)));
+        result.committedDeletions().forEach(f -> {
+            removedFiles.add(PathUtils.canonical(f));
+            writtenContentHashes.remove(PathUtils.canonical(f));
+        });
+        result.committedFiles().forEach(f -> {
+            removedFiles.remove(PathUtils.canonical(f));
+            // N59: remember the committed content's hash (disk == our write right after commit)
+            try {
+                if (Files.isRegularFile(f)) {
+                    writtenContentHashes.put(PathUtils.canonical(f), hasher.sha256(SourceFiles.readText(f)));
+                }
+            } catch (IOException e) {
+                LOG.debug("Could not hash committed file {}: {}", f, e.getMessage());
+            }
+        });
         return true;
     }
 
@@ -335,6 +376,7 @@ public class EditManager implements de.jare.rewisp.snapshot.TransactionOverlay {
         transactionState.hardReset();
         txBaselines.clear();
         removedFiles.clear();
+        writtenContentHashes.clear();
         lastCommitError = null;
         backups.clear();
         LOG.info("EditManager hard reset: all transactions, backups, and edit log cleared");
@@ -384,6 +426,7 @@ public class EditManager implements de.jare.rewisp.snapshot.TransactionOverlay {
         }
         Files.delete(file);
         removedFiles.add(PathUtils.canonical(file));
+        writtenContentHashes.remove(PathUtils.canonical(file));
         LOG.info("deleteFile: {}", file);
     }
 
@@ -475,6 +518,8 @@ public class EditManager implements de.jare.rewisp.snapshot.TransactionOverlay {
         Files.move(source, target, StandardCopyOption.ATOMIC_MOVE);
         removedFiles.add(PathUtils.canonical(source));
         removedFiles.remove(PathUtils.canonical(target));
+        String movedHash = writtenContentHashes.remove(PathUtils.canonical(source));
+        if (movedHash != null) writtenContentHashes.put(PathUtils.canonical(target), movedHash);
         LOG.info("moveFile: {} -> {}", source, target);
     }
 

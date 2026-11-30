@@ -24,16 +24,13 @@
 
 package de.jare.rewisp.tools.edit;
 
-import java.util.Arrays;
 import de.jare.rewisp.tools.base.BaseEditTool;
-import de.jare.rewisp.model.ErrorType;
 import io.modelcontextprotocol.server.McpSyncServerExchange;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import de.jare.rewisp.ProjectManager;
 import de.jare.rewisp.edit.EditManager;
 import de.jare.rewisp.rewrite.RewriteEngine;
-import de.jare.rewisp.util.JavaNames;
 import java.util.List;
 import java.util.Map;
 import de.jare.rewisp.api.DefaultRewispDriver;
@@ -98,29 +95,6 @@ public class AddMethodTool extends BaseEditTool {
     @Override
     protected List<String> toolRequired() {
         return req("name", "className", "methodName", "returnType");
-    }
-
-    /** Syntax check of the free text before anything is analyzed or written (injection protection). */
-    private CallToolResult validateInputs(String className, String methodName, String returnType,
-                                          String parameters, String modifiers, String body) {
-        String bad = null;
-        if (!JavaNames.isValidIdentifier(methodName)) {
-            bad = "Not a valid Java method name: '" + methodName + "'";
-        } else if (!"void".equals(returnType == null ? null : returnType.trim()) && !JavaNames.isValidTypeExpression(returnType)) {
-            bad = "Not a valid Java return type: '" + returnType + "' (expected e.g. void, int, String, List<String>)";
-        } else if (!JavaNames.isValidParameterList(parameters)) {
-            bad = "Not a valid parameter list: '" + parameters + "' (expected 'Type name, Type name', e.g. 'int count, String label')";
-        } else if (!JavaNames.isValidMethodModifiers(modifiers)) {
-            bad = "Invalid modifiers: '" + modifiers + "' (no repeats, one visibility, abstract excludes private/static/final/synchronized/native/strictfp)";
-        } else if (!JavaNames.isBalancedSnippet(body)) {
-            bad = "The body has unbalanced braces/parentheses or an unterminated string/comment; it must be a self-contained block body (without enclosing braces)";
-        } else if (body != null && !body.isBlank() && modifiers != null
-                && Arrays.asList(modifiers.trim().split("[\\s,]+")).contains("abstract")) {
-            bad = "An abstract method cannot have a body";
-        }
-        if (bad == null) return null;
-        return domainError(ErrorType.INVALID_PARAMS, bad,
-                ctx("className", String.valueOf(className), "methodName", String.valueOf(methodName)));
     }
 
     @Override

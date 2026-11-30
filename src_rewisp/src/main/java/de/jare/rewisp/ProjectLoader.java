@@ -29,15 +29,18 @@ import java.util.zip.GZIPInputStream;
 
 import de.jare.rewisp.model.ErrorType;
 
-import de.jare.rewisp.util.ProjectLayout;
 
 import de.jare.rewisp.model.ProjectLoadException;
 
 import java.io.*;
+import java.net.InetAddress;
 import java.net.URI;
 import java.net.URL;
+import java.net.URLConnection;
+import java.net.UnknownHostException;
 import java.nio.file.*;
 import java.util.Comparator;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -58,7 +61,27 @@ public class ProjectLoader {
     static {
         String tmp = System.getProperty("java.io.tmpdir");
         TEMP_BASE = Path.of(tmp, "java-mcp-projects");
-        try { Files.createDirectories(TEMP_BASE); } catch (IOException e) { throw new RuntimeException(e); }
+        try {
+            Files.createDirectories(TEMP_BASE);
+            // N107: remove leftovers of crashed server processes (older than 24 h); a concurrently
+            // running second instance only has fresh entries and is left alone
+            long cutoff = System.currentTimeMillis() - 24L * 3600 * 1000;
+            try (var stream = Files.list(TEMP_BASE)) {
+                stream.filter(p -> {
+                    try {
+                        return Files.getLastModifiedTime(p).toMillis() < cutoff;
+                    } catch (IOException e) {
+                        return false;
+                    }
+                }).forEach(p -> {
+                    try (var walk = Files.walk(p)) {
+                        walk.sorted(Comparator.reverseOrder()).forEach(f -> {
+                            try { Files.deleteIfExists(f); } catch (IOException ignored) { }
+                        });
+                    } catch (IOException ignored) { }
+                });
+            }
+        } catch (IOException e) { throw new RuntimeException(e); }
     }
 
     /**
@@ -124,6 +147,9 @@ public class ProjectLoader {
         source = source.trim();
 
         if (source.startsWith("http://") || source.startsWith("https://")) {
+            // N70 (DR:M-15): remote sources bypass the local allowlist by design, so at least
+            // block requests to private/loopback/link-local targets (SSRF) — see checkRemoteAllowed
+            checkRemoteAllowed(source);
             if (isArchiveUrl(source)) {
                 return downloadAndExtract(source);
             } else {
@@ -182,6 +208,7 @@ public class ProjectLoader {
  * Clones a Git repository into a temporary directory.
  */
     Path gitClone(String url) throws ProjectLoadException {
+        checkRemoteAllowed(url);
         String repoName = extractRepoName(url);
         Path dest = TEMP_BASE.resolve(repoName + "_" + System.currentTimeMillis());
         LOG.info("Cloning {} into {}...", url, dest);
@@ -190,7 +217,11 @@ public class ProjectLoader {
                 .setURI(url)
                 .setDirectory(dest.toFile())
                 .setDepth(1) // nur der aktuelle Stand wird gebraucht, nicht die Historie
-                .setCloneSubmodules(true)
+                // N69/N70: hard timeout (a hanging server must not block the global ProjectLock
+                // forever) and no submodules by default (a remote .gitmodules must not pull
+                // further repos); opt in via -Drewisp.cloneSubmodules=true
+                .setTimeout(Integer.getInteger("rewisp.clone.timeoutSeconds", 120))
+                .setCloneSubmodules(Boolean.getBoolean("rewisp.cloneSubmodules"))
                 .call()
                 .close();
             LOG.info("Clone complete: {}", dest);
@@ -205,10 +236,16 @@ public class ProjectLoader {
  */
     private Path downloadAndExtract(String url) throws ProjectLoadException {
         Path tmpFile = TEMP_BASE.resolve("download_" + System.currentTimeMillis() + "_" + extractFileName(url));
-        LOG.info("Downloading {} ...", url);
+        long maxBytes = Long.getLong("rewisp.download.maxBytes", 512L * 1024 * 1024);
+        LOG.info("Downloading {} (max {} bytes) ...", url, maxBytes);
         try {
-            try (InputStream in = new URL(url).openStream()) {
-                Files.copy(in, tmpFile, StandardCopyOption.REPLACE_EXISTING);
+            // N69 (DR:M-14): connect/read timeouts + size cap — a hanging or huge download must
+            // not block the global ProjectLock indefinitely
+            URLConnection conn = new URL(url).openConnection();
+            conn.setConnectTimeout(Integer.getInteger("rewisp.download.connectTimeoutMs", 15_000));
+            conn.setReadTimeout(Integer.getInteger("rewisp.download.readTimeoutMs", 120_000));
+            try (InputStream in = conn.getInputStream()) {
+                copyCapped(in, tmpFile, maxBytes);
             }
             Path extracted = extractArchive(tmpFile);
             Files.deleteIfExists(tmpFile);
@@ -335,12 +372,75 @@ public class ProjectLoader {
         return dest;
     }
 
-/**
- * Checks whether a directory contains any {@code .java} files within three levels.
- */
-    private boolean hasJavaFiles(Path dir) throws IOException {
-        try (var walk = Files.walk(dir, 3)) {
-            return walk.anyMatch(p -> p.toString().endsWith(ProjectLayout.JAVA_EXTENSION));
+    private static final Pattern SSH_LIKE = Pattern.compile("^[^@/]+@([^:/]+):.*$");
+
+    /**
+     * N70 (DR:M-15): remote sources (http/https/git/ssh-like) bypass the local workspace
+     * allowlist by design, so requests to loopback/private/link-local/multicast targets are
+     * rejected here (SSRF protection, incl. cloud metadata endpoints). Opt out for local test
+     * servers with {@code -Drewisp.remoteAllowPrivate=true}. DNS failures fail closed.
+     * Non-remote sources (paths, file: URIs) are not checked here.
+     */
+    static void checkRemoteAllowed(String source) throws ProjectLoadException {
+        if (Boolean.getBoolean("rewisp.remoteAllowPrivate")) return;
+        String host = remoteHost(source);
+        if (host == null) return; // no remote scheme → local path, not checked here
+        if (host.equalsIgnoreCase("localhost") || host.endsWith(".localhost") || host.endsWith(".local")) {
+            throw new ProjectLoadException(ErrorType.SECURITY_ERROR,
+                    "Remote source to local host is not allowed: " + source
+                            + " (set -Drewisp.remoteAllowPrivate=true for local test servers)");
+        }
+        InetAddress[] addresses;
+        try {
+            addresses = InetAddress.getAllByName(host);
+        } catch (UnknownHostException e) {
+            throw new ProjectLoadException(ErrorType.SECURITY_ERROR,
+                    "Cannot resolve host of remote source (fail closed): " + host);
+        }
+        for (InetAddress addr : addresses) {
+            if (addr.isAnyLocalAddress() || addr.isLoopbackAddress() || addr.isLinkLocalAddress()
+                    || addr.isSiteLocalAddress() || addr.isMulticastAddress()) {
+                throw new ProjectLoadException(ErrorType.SECURITY_ERROR,
+                        "Remote source resolves to a private/loopback/link-local address (SSRF blocked): "
+                                + host + " -> " + addr.getHostAddress()
+                                + " (set -Drewisp.remoteAllowPrivate=true for local test servers)");
+            }
+        }
+    }
+
+    /** Extracts the host from a remote source (http/https/git URI or ssh-like {@code user@host:path}); null for local sources. */
+    static String remoteHost(String source) {
+        if (source == null) return null;
+        String lower = source.toLowerCase();
+        if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("git://")
+                || lower.startsWith("ssh://")) {
+            try {
+                String host = URI.create(source).getHost();
+                return host != null ? host : null;
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+        }
+        java.util.regex.Matcher m = SSH_LIKE.matcher(source);
+        return m.matches() ? m.group(1) : null;
+    }
+
+    /**
+     * N69 (DR:M-14): copies a stream to a file with a hard byte cap — aborts with IOException
+     * when more than {@code maxBytes} would be written.
+     */
+    static void copyCapped(InputStream in, Path target, long maxBytes) throws IOException {
+        long total = 0;
+        try (OutputStream out = Files.newOutputStream(target)) { // CREATE + TRUNCATE_EXISTING + WRITE
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                total += n;
+                if (total > maxBytes) {
+                    throw new IOException("Download exceeds the limit of " + maxBytes + " bytes");
+                }
+                out.write(buf, 0, n);
+            }
         }
     }
 

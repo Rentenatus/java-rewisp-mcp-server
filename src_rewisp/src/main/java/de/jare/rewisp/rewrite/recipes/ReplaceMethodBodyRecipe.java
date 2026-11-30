@@ -122,7 +122,9 @@ public class ReplaceMethodBodyRecipe extends Recipe {
             /** Normalize body: remove leading indentation of the first token. */
             private String normalizedBody() {
                 if (newBody == null || newBody.isBlank()) {
-                    return ";";
+                    // N61: an empty body on a concrete method must be "{}" — ";" would not compile
+                    // (abstract/interface methods are skipped above and keep their ";")
+                    return "{}";
                 }
                 return newBody.stripIndent().stripLeading();
             }

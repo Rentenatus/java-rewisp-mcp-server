@@ -201,11 +201,6 @@ public abstract class BaseEditTool extends BaseTool {
 
     // ==================== Result Builders ====================
 
-    private static final tools.jackson.databind.ObjectMapper DOMAIN_ERROR_MAPPER = new tools.jackson.databind.ObjectMapper();
-
-
-
-
 
 
 

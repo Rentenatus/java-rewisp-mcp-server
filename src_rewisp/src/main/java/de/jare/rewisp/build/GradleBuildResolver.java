@@ -13,6 +13,7 @@ import de.jare.rewisp.build.BuildDiagnosticCode;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -269,11 +270,20 @@ public final class GradleBuildResolver implements BuildResolver {
                 inMarker = true;
             } else if (trimmed.equals(CP_MARKER + "_END")) {
                 inMarker = false;
-            } else if (inMarker && !trimmed.isEmpty() && Files.isRegularFile(Path.of(trimmed))) {
+            } else if (inMarker && !trimmed.isEmpty() && isRegularFileQuiet(trimmed)) {
                 entries.add(trimmed);
             }
         }
         return entries;
+    }
+
+    /** N62: {@code Path.of} throws unchecked {@link InvalidPathException} on hostile marker lines — skip those. */
+    static boolean isRegularFileQuiet(String path) {
+        try {
+            return Files.isRegularFile(Path.of(path));
+        } catch (InvalidPathException e) {
+            return false;
+        }
     }
 
     /**

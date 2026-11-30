@@ -178,4 +178,13 @@ class ToolCallGuardTest {
                 "Body muss den Log-Datei-Pfad enthalten: " + body);
         assertNull(ToolCallGuard.current(), "end() muss das ThreadLocal aufräumen");
     }
+
+    /** N77 (DR:M-22): client-controlled strings must not forge log lines — control chars are stripped. */
+    @Test
+    void sanitizeForLogStripsCrLfAndControlChars() {
+        org.junit.jupiter.api.Assertions.assertEquals("a b c", ToolCallGuard.sanitizeForLog("a\r\nb\nc"));
+        org.junit.jupiter.api.Assertions.assertEquals("x y", ToolCallGuard.sanitizeForLog("x\u0000\u001fy"));
+        org.junit.jupiter.api.Assertions.assertNull(ToolCallGuard.sanitizeForLog(null));
+        org.junit.jupiter.api.Assertions.assertEquals("plain", ToolCallGuard.sanitizeForLog("plain"));
+    }
 }

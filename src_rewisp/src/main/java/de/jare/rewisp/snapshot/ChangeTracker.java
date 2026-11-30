@@ -56,6 +56,15 @@ public final class ChangeTracker implements FileChangeListener {
         }
     }
 
+    /** N78: OVERFLOW (lost events) — conservatively mark the build configuration as changed. */
+    @Override
+    public void onOverflow(String projectName) {
+        ProjectDirtyState state = dirtyStates.get(projectName);
+        if (state != null) {
+            state.markBuildConfiguration();
+        }
+    }
+
     /** Deregisters a project. */
     public void unregisterProject(String projectName) {
         dirtyStates.remove(projectName);

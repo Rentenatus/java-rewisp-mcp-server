@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Set;
 
 import java.util.List;
 import de.jare.rewisp.api.RewispDriver.EditAnnotationRequest;
@@ -21,7 +20,6 @@ import de.jare.rewisp.model.ErrorType;
 import de.jare.rewisp.model.ProjectEntry;
 import de.jare.rewisp.rewrite.RewriteEngine;
 import de.jare.rewisp.util.JavaNames;
-import de.jare.rewisp.util.PathUtils;
 
 import spoon.reflect.declaration.CtAnnotation;
 import spoon.reflect.declaration.CtField;
@@ -94,7 +92,7 @@ final class AnnotationOperations {
         // ========== PHASE 2/3: OPENREWRITE EDIT + APPLY ==========
         // Real-Path-Resolver nötig: Spoon-Positionen nutzen ggf. Windows-Kurznamen (8.3),
         // originalProjectDir den Langnamen — plain relativize würde einen kaputten Scope liefern.
-        Path relativeFile = PathUtils.relativizeFromRoot(entry.originalProjectDir(), targetFile);
+
 
         Map<String, String> params = new HashMap<>();
         params.put("targetType", targetType);
@@ -103,7 +101,7 @@ final class AnnotationOperations {
         params.put("annotation", annotation);
         params.put("attributes", attributes != null ? attributes : "");
 
-        RewriteEdit edit = new RewriteEdit(ADD_RECIPE_ID, params, Set.of(relativeFile), false, false,
+        RewriteEdit edit = EditSupport.singleTargetEdit(ADD_RECIPE_ID, params, entry, targetFile, false, false,
                 ctx("className", className, "annotation", annotation),
                 "OpenRewrite produced no changes for @" + annotation + " on "
                         + targetType + (targetName != null ? " " + targetName : "") + ".",
@@ -260,7 +258,7 @@ final class AnnotationOperations {
         }
 
         // ========== PHASE 2/3: OPENREWRITE EDIT + APPLY ==========
-        Path relativeFile = PathUtils.relativizeFromRoot(entry.originalProjectDir(), file);
+
 
         Map<String, String> params = new HashMap<>();
         params.put("className", className);
@@ -269,7 +267,7 @@ final class AnnotationOperations {
         params.put("annotation", annotation);
         params.put("newAttributes", newAttributes != null ? newAttributes : "");
 
-        RewriteEdit edit = new RewriteEdit(EDIT_RECIPE_ID, params, Set.of(relativeFile), false, false,
+        RewriteEdit edit = EditSupport.singleTargetEdit(EDIT_RECIPE_ID, params, entry, file, false, false,
                 ctx("className", className, "annotation", annotation),
                 "OpenRewrite produced no changes editing @" + annotation + ".", null,
                 "edit_annotation: @" + annotation + " attributes=[" + newAttributes
@@ -380,7 +378,7 @@ final class AnnotationOperations {
         }
 
         // ========== PHASE 2/3: OPENREWRITE EDIT + APPLY ==========
-        Path relativeFile = PathUtils.relativizeFromRoot(entry.originalProjectDir(), file);
+
 
         Map<String, String> params = new HashMap<>();
         params.put("className", className);
@@ -388,7 +386,7 @@ final class AnnotationOperations {
         params.put("targetName", targetName != null ? targetName : "");
         params.put("annotation", annotation);
 
-        RewriteEdit edit = new RewriteEdit(REMOVE_RECIPE_ID, params, Set.of(relativeFile), false, false,
+        RewriteEdit edit = EditSupport.singleTargetEdit(REMOVE_RECIPE_ID, params, entry, file, false, false,
                 ctx("className", className, "annotation", annotation),
                 "OpenRewrite produced no changes removing @" + annotation + ".", null,
                 "remove_annotation: removed @" + annotation + " from " + targetType

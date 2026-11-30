@@ -75,6 +75,51 @@ class ServerStdoutContractTest {
         }
     }
 
+    /**
+     * N71 (DR:M-16): not only the start — during tool execution EVERY stdout line must be valid
+     * JSON-RPC (a stray System.out.println from any library would corrupt the stream).
+     */
+    @Test
+    void everyStdoutLineDuringToolCall_isValidJsonRpc() throws Exception {
+        home = Files.createTempDirectory("rewisp-stdout-contract");
+        String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        ProcessBuilder pb = new ProcessBuilder(java,
+                "-Duser.home=" + home,
+                "-cp", System.getProperty("java.class.path"),
+                "de.jare.rewisp.JavaMcpServer");
+        pb.redirectError(home.resolve("stderr.log").toFile());
+        Process process = pb.start();
+        try {
+            Writer in = new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8);
+            in.write("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
+                    + "\"protocolVersion\":\"2024-11-05\",\"capabilities\":{},"
+                    + "\"clientInfo\":{\"name\":\"contract-test\",\"version\":\"1\"}}}\n");
+            in.write("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n");
+            in.write("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{"
+                    + "\"name\":\"list_loaded_projects\",\"arguments\":{}}}\n");
+            in.flush();
+
+            BufferedReader out = new BufferedReader(
+                    new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
+            com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+            int lines = 0;
+            String line;
+            while ((line = out.readLine()) != null) {
+                lines++;
+                var node = mapper.readTree(line); // throws on non-JSON
+                assertTrue(node.has("jsonrpc") && "2.0".equals(node.get("jsonrpc").asText()),
+                        "stdout line is no JSON-RPC 2.0 message: " + line);
+                if (node.has("id") && node.get("id").asInt() == 2) break; // tool response received
+                if (lines > 50) break;
+            }
+            assertTrue(lines >= 2, "expected initialize response + tool response, got " + lines + " line(s)");
+        } finally {
+            process.destroyForcibly();
+            process.waitFor(15, TimeUnit.SECONDS);
+            deleteBestEffort(home);
+        }
+    }
+
     /** AP-5.4 (RT:P-02): Schliesst der Client stdin, beendet sich der Server (kein verwaister Prozess). */
     @Test
     void serverExits_whenStdinIsClosed() throws Exception {

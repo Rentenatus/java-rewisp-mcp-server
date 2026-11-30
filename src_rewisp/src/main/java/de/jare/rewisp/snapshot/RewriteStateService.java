@@ -140,17 +140,23 @@ public final class RewriteStateService {
             return new SnapshotRefresh(false, 0, "no state snapshot");
         }
         try {
-            if (!snapshotService.probeDiskChanged(entry, state.snapshot())) {
+            ProjectSnapshot previous = state.snapshot();
+            if (!snapshotService.probeDiskChanged(entry, previous)) {
                 return new SnapshotRefresh(false, 0, null);
             }
             ProjectSnapshot fresh = snapshotService.captureStable(entry, sequence.incrementAndGet());
-            DirtyCheckResult diff = DirtyChecker.checkDirtyAgainstSnapshot(fresh, state.snapshot());
+            DirtyCheckResult diff = DirtyChecker.checkDirtyAgainstSnapshot(fresh, previous);
             int changed = diff.changedFiles().size() + diff.deletedFiles().size() + diff.newFiles().size();
+            // N57/N58: on a probe hit ALWAYS adopt the fresh snapshot — otherwise (a) a pure
+            // metadata change (touch, changed==0) would leave the stored size/mtime stale and
+            // the probe would fire again on every read (full capture+hash each time), and
+            // (b) an empty baseline would discard externally added files forever
+            // (DirtyChecker returns filesChecked==0 for an empty baseline).
+            state.setSnapshot(fresh);
+            state.setSnapshotId(fresh.id());
             if (changed == 0) {
                 return new SnapshotRefresh(false, 0, null);
             }
-            state.setSnapshot(fresh);
-            state.setSnapshotId(fresh.id());
             SnapshotRefresh result = new SnapshotRefresh(true, changed, null);
             lastRefresh.put(entry.name(), result);
             LOG.info("Snapshot of '{}' refreshed from disk: {} file(s) changed externally", entry.name(), changed);

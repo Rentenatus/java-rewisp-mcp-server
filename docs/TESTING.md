@@ -18,8 +18,8 @@ Prerequisite: **JDK 21** (the project compiles with `source/target 21`).
 
 | Size | Value |
 |------|-------|
-| Test files with at least one test | 77 (2026-10-25) → **153** (2026-11-23: 82 in `src_rewisp`, 71 in `src_mcp`) |
-| `@Test`/`@ParameterizedTest`/`@RepeatedTest` methods | 567 (2026-10-25) → **836** (2026-11-23: 478 + 358) |
+| Test files with at least one test | 77 (2026-10-25) → 153 (2026-11-23: 82 in `src_rewisp`, 71 in `src_mcp`) → **166** (2026-11-30: 116 + 74 files; 190 files total incl. helpers) |
+| `@Test`/`@ParameterizedTest`/`@RepeatedTest` methods | 567 (2026-10-25) → 836 (2026-11-23: 478 + 358) → **889** (2026-11-30: 520 `src_rewisp` + 369 `src_mcp`, 0 `@Disabled`) |
 
 **Baseline run 2026-10-25** (JDK 21, Maven Central): **567 tests, 0 failures, 0 errors, 13 skipped, BUILD SUCCESS** (approx. 1.5 min); after the first fixes **583**, after phase 1 and the architecture correction "Spoon reads only from Rewrite" (2026-10-26) **605 tests**, after the maintainability refactoring (`RewriteSyncManager` plus 9 tests removed) 596 tests, after the watcher tests (AP-2.7: `WorkspaceWatcherTest`, `ChangeTrackerTest`) 611 tests, after WK-10 (`SnapshotEventPublisherTest`) 613 tests, after the phase-0/1/2 packages (stdout contract, Java 21 parsing, ProjectLock, transaction directories, line endings, snapshot corrections, dirty state) 623 tests, after the phase-3 packages (load errors, alias rules, tolerant arguments) 633 tests, after phase 4 (recipes, engine, AutoImportResolver) and parts of phase 5 (Gradle resolver, stdin EOF, clone, Lombok, Ant) 807 tests, after the driver-API refactoring (`DefaultRewispDriverTest`) **836 tests** (478 in `src_rewisp`, 358 in `src_mcp`), 0 failures, 3 skipped, green. Invocation: `.\build.ps1 test` (checks JDK 21, sets `MAVEN_ARGS` with `settings-central.xml`); directly also `mvn -B -s settings-central.xml -gs settings-central.xml test` (`-gs` makes sure that even the `mvn` child processes started by the resolver bypass the corporate mirror — see comment in `settings-central.xml`).
 
@@ -41,14 +41,10 @@ Rationale against method parallelism: tests share instance fields and `@BeforeEa
 
 ## Skipped tests (according to the code)
 
-### Deliberately disabled — 11 tests
+### Deliberately disabled — 0 tests (2026-11-30)
 
-| Test class | Tests | Reason |
-|------------|-------|--------|
-| `build/GradleBuildResolverIntegrationTest` | 7 | `@Disabled` at class level: "needs Gradle wrapper in the test environment" |
-| `integration/GradleMultiProjectIntegrationTest` | 4 | `@Disabled` at class level, same reason |
-
-Earlier docs wrongly listed the 7 tests of the first class as "assumption" skips.
+The former 11 `@Disabled` tests are enabled and run green since AP-9.6 (fake `gradle`/`mvn` scripts in `@TempDir`):
+`build/GradleBuildResolverIntegrationTest` (7) and `integration/GradleMultiProjectIntegrationTest` (4) now execute for real.
 
 ### Environment-dependent (`assumeTrue`) — count depends on the environment
 
@@ -57,7 +53,7 @@ Earlier docs wrongly listed the 7 tests of the first class as "assumption" skips
 | `LombokDelombokerTest` | 9 (7 tests) | Lombok JAR not resolvable from cache/network |
 | `build/BuildResolverIntegrationTest` | 5 | `mvn` not available |
 | `build/MavenBuildResolverTest` | 3 | `mvn` not available |
-| `build/GradleBuildResolverIntegrationTest` | 3 | (only relevant if `@Disabled` is removed) |
+| `build/GradleBuildResolverIntegrationTest` | 0 | (runs via fake Gradle since AP-9.6) |
 
 The `mvn`-dependent skips were missing in the earlier docs. In an environment without `mvn` or without network/Artifactory access these tests skip **without** turning the build red — a green run may therefore not have covered resolver paths.
 
@@ -69,8 +65,8 @@ Details: [`review/BT-build-tests.md`](review/BT-build-tests.md), packages AP-9.x
 
 | Problem | Evidence | Package |
 |---------|----------|---------|
-| **Tests that mask errors:** Gradle tests with `catch … // Expected`, `assertTrue(true)`, enum-vs-string comparison (always false) — the Gradle resolver bug B-01 stays undetected because of this | `GradleBuildResolverTest`, `GradleBuildResolverIntegrationTest` | AP-9.6 |
-| 7 tests consist only of `assertTrue(true, "…")` | `RecipeSecurityTest` | AP-9.6 |
+| ~~**Tests that mask errors:** Gradle tests with `catch … // Expected`, `assertTrue(true)`, enum-vs-string comparison~~ — replaced by fake Gradle/Maven scripts with real assertions (0 `assertTrue(true)` repo-wide as of 2026-11-30) | `GradleBuildResolverTest`, `GradleBuildResolverIntegrationTest`, `RecipeSecurityTest` | AP-9.6 ✅ |
+| ~~7 tests consist only of `assertTrue(true, "…")`~~ — `RecipeSecurityTest` now asserts real process starts (0 left as of 2026-11-30) | `RecipeSecurityTest` | AP-9.6 ✅ |
 | `changeReturnTypeOnly` changes the return type of a method without parameters and body `return "test"` and counts that as success; masks RW:W-01 (deletes all parameters) | `RewriteSignatureToolTest:53-66` | AP-9.6, 4.1 |
 | ~~`WorkspaceWatcher` and `ChangeTracker` without any test~~ — covered since 2026-10-26 (15 tests) | `src/test/.../snapshot` | AP-2.7 ✅ |
 | ~~`edit_line` never tested in a transaction~~ — covered since 2026-10-25 (`twoLineEditsInTransaction_bothSurviveCommit`, `TransactionRollbackSnapshotTest`); still open: rollback with multi-file edits and watcher interaction | `EditLineToolTest`, `TransactionRollbackSnapshotTest` | AP-9.7 |

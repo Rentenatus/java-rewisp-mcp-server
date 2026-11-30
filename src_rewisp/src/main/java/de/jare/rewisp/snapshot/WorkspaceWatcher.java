@@ -25,9 +25,6 @@ import org.slf4j.LoggerFactory;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 
 /**
  * Watches the build configuration of project directories with WatchService and debouncing.
@@ -38,15 +35,7 @@ public final class WorkspaceWatcher {
 
     private static final Logger LOG = LoggerFactory.getLogger(WorkspaceWatcher.class);
 
-    private final ScheduledExecutorService scheduler =
-            Executors.newSingleThreadScheduledExecutor(r -> {
-                Thread t = new Thread(r, "workspace-watcher-scheduler");
-                t.setDaemon(true);
-                return t;
-            });
-    
     private final Map<Path, WatchService> watchServices = new ConcurrentHashMap<>();
-    private final Map<Path, Long> lastEventTime = new ConcurrentHashMap<>();
     private final FileChangeListener listener;
     private final long debounceMillis;
     private final Map<String, Path> projectRoots = new ConcurrentHashMap<>();
@@ -141,24 +130,30 @@ public final class WorkspaceWatcher {
     private void watchLoop(String projectName, Path root, WatchService ws) {
         try {
             while (!Thread.currentThread().isInterrupted()) {
-                WatchKey key = ws.take();
-                if (debounceMillis > 0) {
-                    Thread.sleep(debounceMillis);
-                }
-                Set<String> seen = new HashSet<>();
-                processKey(projectName, root, ws, key, seen);
-                // Weitere bereits anstehende Keys im selben Zug abarbeiten
-                WatchKey next;
-                while ((next = ws.poll()) != null) {
-                    processKey(projectName, root, ws, next, seen);
+                try {
+                    WatchKey key = ws.take();
+                    if (debounceMillis > 0) {
+                        Thread.sleep(debounceMillis);
+                    }
+                    Set<String> seen = new HashSet<>();
+                    processKey(projectName, root, ws, key, seen);
+                    // Weitere bereits anstehende Keys im selben Zug abarbeiten
+                    WatchKey next;
+                    while ((next = ws.poll()) != null) {
+                        processKey(projectName, root, ws, next, seen);
+                    }
+                } catch (ClosedWatchServiceException e) {
+                    throw e; // normal shutdown (stopWatching/shutdown) — handled by the outer catch
+                } catch (RuntimeException e) {
+                    // N79: an unexpected error from take/poll must not kill the watcher permanently
+                    LOG.error("Workspace watcher for '{}': iteration failed, continuing", projectName, e);
+                    Thread.sleep(500); // no busy spin
                 }
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (ClosedWatchServiceException e) {
             // regulär: stopWatching/shutdown
-        } catch (RuntimeException e) {
-            LOG.error("Workspace watcher for '{}' terminated unexpectedly", projectName, e);
         } finally {
             try {
                 ws.close();
@@ -174,7 +169,8 @@ public final class WorkspaceWatcher {
         Path base = key.watchable() instanceof Path watched ? watched : root;
         for (WatchEvent<?> event : key.pollEvents()) {
             if (!(event.context() instanceof Path contextPath)) {
-                continue; // OVERFLOW: kein Pfad
+                listener.onOverflow(projectName); // N78: OVERFLOW — konservativ als Build-Änderung melden
+                continue;
             }
             Path resolved = base.resolve(contextPath).normalize();
             String kind = event.kind().name();
@@ -251,19 +247,9 @@ public final class WorkspaceWatcher {
     }
 
     /**
-     * Stops all watchers and shuts down the scheduler.
+     * Stops all watchers (the watch threads end via ClosedWatchServiceException).
      */
     public void shutdown() {
-        scheduler.shutdown();
-        try {
-            if (!scheduler.awaitTermination(5, TimeUnit.SECONDS)) {
-                scheduler.shutdownNow();
-            }
-        } catch (InterruptedException e) {
-            scheduler.shutdownNow();
-            Thread.currentThread().interrupt();
-        }
-        
         watchServices.values().forEach(ws -> {
             try { 
                 ws.close(); 

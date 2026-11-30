@@ -41,7 +41,7 @@ class OpenRewriteEngineImplTest {
         RecipeRegistry registry = new YamlRecipeRegistry();
         registry.register(new RecipeDefinition(
                 "disabledRecipe", "Disabled", "", 
-                "de.jare.rewisp.rewrite.recipes.RenameMethodRecipe",
+                "de.jare.rewisp.rewrite.recipes.RenameSymbolRecipe",
                 Set.of(), ChangeRisk.LOW, false, false, false
         ));
         OpenRewriteEngineImpl engine = new OpenRewriteEngineImpl(registry);
@@ -72,7 +72,7 @@ class OpenRewriteEngineImplTest {
         registry.register(new RecipeDefinition(
                 "renameGetStartDate", "Rename getStartDate", 
                 "Renames getStartDate to getContractStart",
-                "de.jare.rewisp.rewrite.recipes.RenameMethodRecipe",
+                "de.jare.rewisp.rewrite.recipes.RenameSymbolRecipe",
                 Set.of("oldMethodName", "newMethodName"),
                 ChangeRisk.MEDIUM, false, false, true
         ));
@@ -109,7 +109,7 @@ class OpenRewriteEngineImplTest {
         registry.register(new RecipeDefinition(
                 "renameGetStartDate", "Rename getStartDate", 
                 "Renames getStartDate to getContractStart",
-                "de.jare.rewisp.rewrite.recipes.RenameMethodRecipe",
+                "de.jare.rewisp.rewrite.recipes.RenameSymbolRecipe",
                 Set.of("oldMethodName", "newMethodName"),
                 ChangeRisk.MEDIUM, false, false, true
         ));
@@ -134,7 +134,9 @@ class OpenRewriteEngineImplTest {
             try {
                 engine.preview(snapshot, null, request);
             } catch (RewriteException e) {
-                // Recipe könnte fehlschlagen, aber nicht wegen Scope
+                // Recipe könnte fehlschlagen, aber nicht wegen Scope oder Instanziierung (N76)
+                org.junit.jupiter.api.Assertions.assertFalse("RECIPE_INSTANTIATION_FAILED".equals(e.code()),
+                        "recipe class must exist and instantiate: " + e.getMessage());
             }
         });
     }
@@ -145,7 +147,7 @@ class OpenRewriteEngineImplTest {
         registry.register(new RecipeDefinition(
                 "renameGetStartDate", "Rename getStartDate", 
                 "Renames getStartDate to getContractStart",
-                "de.jare.rewisp.rewrite.recipes.RenameMethodRecipe",
+                "de.jare.rewisp.rewrite.recipes.RenameSymbolRecipe",
                 Set.of("oldMethodName", "newMethodName"),
                 ChangeRisk.MEDIUM, false, false, true
         ));
@@ -167,7 +169,9 @@ class OpenRewriteEngineImplTest {
         try {
             engine.preview(snapshot, null, request);
         } catch (RewriteException e) {
-            // Recipe könnte fehlschlagen
+            // Recipe könnte fehlschlagen — aber nicht wegen Instanziierung (N76)
+            org.junit.jupiter.api.Assertions.assertFalse("RECIPE_INSTANTIATION_FAILED".equals(e.code()),
+                    "recipe class must exist and instantiate: " + e.getMessage());
         }
 
         // Original Snapshot sollte unverändert sein

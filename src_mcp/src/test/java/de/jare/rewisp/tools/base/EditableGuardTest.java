@@ -51,8 +51,8 @@ class EditableGuardTest {
             IllegalArgumentException.class,
             () -> new DummyTool(new ProjectManager()).testRequireEditable(entry)
         );
-        assertEquals("Project 'test-project' is read-only (loaded from JAR or with editable=false). "
-            + "Edit tools are not available.", ex.getMessage());
+        assertEquals("Project 'test-project' is read-only (loaded from JAR, delomboked, or with editable=false). "
+            + "Edit tools are not available.", ex.getMessage()); // N55: delomboked projects are read-only
     }
 
     @Test

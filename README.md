@@ -10,7 +10,8 @@ subprocess of an MCP client.
 - **Version:** 1.1.3 · **License:** MIT · **Requires:** Java 21 (the build targets Java 21)
 - **Stack:** Java, Spoon (analysis), OpenRewrite (edits), MCP Java SDK
 - **State:** active development; known gaps are tracked in [`docs/BUGS.md`](docs/BUGS.md),
-  the work plan from the 2026-10-25 review is in [`docs/REVIEW-PLAN.md`](docs/REVIEW-PLAN.md)
+  the work plan from the 2026-10-25 review is in [`docs/REVIEW-PLAN.md`](docs/REVIEW-PLAN.md);
+  completed work (bugfixes/CRs) is archived in [`CHANGELOG.md`](CHANGELOG.md)
 
 ---
 
@@ -28,8 +29,8 @@ One rule drives everything: **read with Spoon, write with OpenRewrite.**
             └───────┬───────┘
                     ▼
    ┌────────────────────────────────────────────┐
-   │  READ layer (Spoon, read-only)            │  19 tools (9 lifecycle
-   │  load/inspect/search/cross-reference      │  + 10 analysis)
+   │  READ layer (Spoon, read-only)            │  10 read tools
+   │  inspect/search/cross-reference           │  (+10 lifecycle, see table)
    │  + pre-edit analysis (erasure checks,     │
    │    import resolution)                      │
    └──────────────────┬─────────────────────────┘
@@ -72,10 +73,11 @@ Key guarantees:
 
 | Category | Count | Examples |
 |----------|-------|----------|
-| Lifecycle | 9 | `load_java_project`, `reload_java_project`, `unload_java_project`, `list_loaded_projects`, `project_metadata`, `project_refresh_build`, `check_project_dirty`, `reboot_spoon`, `get_usage_stats` |
+| Lifecycle | 10 | `load_java_project`, `reload_java_project`, `unload_java_project`, `list_loaded_projects`, `project_metadata`, `project_refresh_build`, `check_project_dirty`, `reboot_spoon`, `get_usage_stats`, `typecheck_project` |
 | Read / analyze (Spoon) | 10 | `list_classes`, `inspect_class`, `inspect_method`, `inspect_field`, `get_file_content`, `get_element_position`, `find_references`, `find_implementations`, `get_type_hierarchy`, `search_source` |
 | Edit (OpenRewrite) | 13 | `add_method`, `add_field`, `add_class`, `rename_symbol`, `replace_method_body`, `rewrite_signature`, `move_class`, `add_annotation`, `edit_line` |
 | Transactions | 5 | `begin_transaction`, `commit_transaction`, `rollback_transaction`, `get_edit_summary`, `get_transaction_diff` |
+| **Total** | **38** | |
 
 Full tool documentation: [`docs/API-REFERENCE.md`](docs/API-REFERENCE.md) ·
 Architecture details: [`docs/ARCHITEKTUR.md`](docs/ARCHITEKTUR.md) ·

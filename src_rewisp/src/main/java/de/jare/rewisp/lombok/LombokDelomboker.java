@@ -43,13 +43,19 @@ import de.jare.rewisp.model.ProjectLoadException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.net.URLConnection;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -112,6 +118,10 @@ public class LombokDelomboker {
 
         String version = LombokDetector.normalizeVersion(info.version());
         if (version == null) {
+            if (info.version() != null && !info.version().isBlank()) {
+                LOG.warn("Invalid lombok version '{}' in project (N54: rejected); using default {}",
+                        info.version(), DEFAULT_LOMBOK_VERSION);
+            }
             version = DEFAULT_LOMBOK_VERSION;
         }
 
@@ -134,9 +144,14 @@ public class LombokDelomboker {
                     "no Java source directory found under " + projectDir);
         }
 
-        Path dest = DELOMBOK_CACHE_DIR.resolve(
+        // N54: dest name contains project-controlled parts (dir name, version) — never allow escape
+        Path dest = safeCachePath(DELOMBOK_CACHE_DIR,
                 projectDir.getFileName().toString() + "_" + version + "_"
                         + System.currentTimeMillis());
+        if (dest == null) {
+            throw new ProjectLoadException(ErrorType.LOMBOK_CACHE_ERROR,
+                    "invalid delombok output directory name (N54)");
+        }
         try {
             Files.createDirectories(dest);
         } catch (IOException e) {
@@ -184,7 +199,9 @@ public class LombokDelomboker {
         if (buildType == BuildDetector.BuildType.MAVEN) {
             names = List.of(ProjectLayout.POM_FILE);
         } else if (buildType == BuildDetector.BuildType.GRADLE) {
-            names = ProjectLayout.GRADLE_CONFIG_FILES;
+            // N60: include the version catalog so the delombok copy has the same build context
+            names = new ArrayList<>(ProjectLayout.GRADLE_CONFIG_FILES);
+            names.add(ProjectLayout.GRADLE_VERSION_CATALOG_PATH);
         } else {
             return;
         }
@@ -192,7 +209,9 @@ public class LombokDelomboker {
             Path source = projectDir.resolve(name);
             if (Files.isRegularFile(source)) {
                 try {
-                    Files.copy(source, dest.resolve(name), StandardCopyOption.REPLACE_EXISTING);
+                    Path target = dest.resolve(name);
+                    if (target.getParent() != null) Files.createDirectories(target.getParent());
+                    Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
                 } catch (IOException e) {
                     LOG.debug("Could not copy build file {} into {}: {}", name, dest, e.getMessage());
                 }
@@ -282,7 +301,8 @@ public class LombokDelomboker {
         }
 
         String output = runMavenBuildClasspath(projectDir, true);
-        if (output == null) {
+        // N63: online fallback only when network access is allowed (-Dbuild.networkAccess=true)
+        if (output == null && networkAllowed()) {
             LOG.info("Offline Maven classpath resolution failed for {}; falling back to online", projectDir);
             output = runMavenBuildClasspath(projectDir, false);
         }
@@ -363,7 +383,8 @@ public class LombokDelomboker {
                     "printClasspath");
             LOG.info("Building Gradle classpath (offline) for {} via {}", projectDir, gradleCmd);
             String output = runAndReadStdout(cmd, projectDir);
-            if (output == null || output.isBlank()) {
+            // N63: online fallback only when network access is allowed (-Dbuild.networkAccess=true)
+            if ((output == null || output.isBlank()) && networkAllowed()) {
                 LOG.info("Offline Gradle classpath failed for {}; falling back to online", projectDir);
                 List<String> onlineCmd = List.of(
                         gradleCmd, "-q", "--no-daemon",
@@ -496,16 +517,27 @@ public class LombokDelomboker {
  */
     public Path resolveLombokJar(String version) {
         String v = LombokDetector.normalizeVersion(version);
-        if (v == null) v = DEFAULT_LOMBOK_VERSION;
+        if (v == null) {
+            if (version != null && !version.isBlank()) {
+                LOG.warn("Invalid lombok version '{}' (N54: rejected); using default {}",
+                        version, DEFAULT_LOMBOK_VERSION);
+            }
+            v = DEFAULT_LOMBOK_VERSION;
+        }
 
-        Path cached = LOMBOK_CACHE_DIR.resolve("lombok-" + v + ".jar");
+        // N54: cache path must stay inside the cache dir even for hostile version strings
+        Path cached = safeCachePath(LOMBOK_CACHE_DIR, "lombok-" + v + ".jar");
+        if (cached == null) {
+            LOG.warn("Refusing lombok cache path outside {} (N54)", LOMBOK_CACHE_DIR);
+            return null;
+        }
         if (Files.isRegularFile(cached)) {
             return cached;
         }
 
         if (!v.equals(DEFAULT_LOMBOK_VERSION)) {
-            Path defaultCached = LOMBOK_CACHE_DIR.resolve("lombok-" + DEFAULT_LOMBOK_VERSION + ".jar");
-            if (Files.isRegularFile(defaultCached)) {
+            Path defaultCached = safeCachePath(LOMBOK_CACHE_DIR, "lombok-" + DEFAULT_LOMBOK_VERSION + ".jar");
+            if (defaultCached != null && Files.isRegularFile(defaultCached)) {
                 LOG.debug("Requested lombok {} not in cache; falling back to cached {}",
                         v, DEFAULT_LOMBOK_VERSION);
                 return defaultCached;
@@ -524,20 +556,119 @@ public class LombokDelomboker {
             return null;
         }
 
+        // N63: no download when network access is disallowed (cache/system jar only)
+        if (!networkAllowed()) {
+            LOG.info("Network access disabled (-Dbuild.networkAccess not set); "
+                    + "lombok {} not in cache, not downloading", v);
+            return null;
+        }
+
         String url = String.format(MAVEN_CENTRAL_LOMBOK_URL, v, v);
-        LOG.info("Downloading lombok {} from {}", v, url);
-        try (InputStream in = new URI(url).toURL().openStream()) {
-            Files.copy(in, cached, StandardCopyOption.REPLACE_EXISTING);
+        // N54: download to a temp file inside the cache and verify SHA-256 (Maven Central .sha256)
+        // before moving into place; fail closed when the checksum cannot be fetched/verified
+        Path tmp = null;
+        try {
+            tmp = Files.createTempFile(LOMBOK_CACHE_DIR, "lombok-download-", ".jar");
+            String expected = fetchSha256(url + ".sha256");
+            if (expected == null) {
+                LOG.warn("No usable SHA-256 for {} — refusing unverified download (N54)", url);
+                return null;
+            }
+            LOG.info("Downloading lombok {} from {}", v, url);
+            downloadTo(url, tmp);
+            String actual = sha256Hex(tmp);
+            if (!actual.equalsIgnoreCase(expected)) {
+                LOG.warn("SHA-256 mismatch for {} (expected {}, got {}) — refusing (N54)", url, expected, actual);
+                return null;
+            }
+            moveIntoPlace(tmp, cached);
+            tmp = null;
             LOG.info("Downloaded lombok {} -> {}", v, cached);
             return cached;
         } catch (Exception e) {
             LOG.warn("Failed to download lombok {}: {}", v, e.getMessage());
-            try {
-                Files.deleteIfExists(cached);
-            } catch (IOException ignored) {
-                LOG.debug("Could not remove partial lombok download: {}", ignored.getMessage());
-            }
             return null;
+        } finally {
+            if (tmp != null) {
+                try {
+                    Files.deleteIfExists(tmp);
+                } catch (IOException ignored) {
+                    LOG.debug("Could not remove partial lombok download: {}", ignored.getMessage());
+                }
+            }
+        }
+    }
+
+    /** N63: network access for the Lombok path follows the same policy as the build resolvers. */
+    static boolean networkAllowed() {
+        return Boolean.getBoolean(de.jare.rewisp.build.ResolveOptions.NETWORK_PROPERTY);
+    }
+
+    /**
+     * N54: resolves {@code fileName} inside {@code cacheDir}; returns {@code null} when the
+     * result would escape the cache directory (path traversal via project-controlled names).
+     */
+    static Path safeCachePath(Path cacheDir, String fileName) {
+        try {
+            Path p = cacheDir.resolve(fileName).normalize();
+            return p.startsWith(cacheDir) ? p : null;
+        } catch (InvalidPathException e) {
+            return null;
+        }
+    }
+
+    /** N54: extracts the 64-char hex digest from a {@code .sha256} file body ("hash  name" or "hash"). */
+    static String parseSha256(String content) {
+        if (content == null || content.isBlank()) return null;
+        String token = content.trim().split("\\s+")[0];
+        return token.matches("[0-9a-fA-F]{64}") ? token.toLowerCase(Locale.ROOT) : null;
+    }
+
+    /** N54: SHA-256 of a file, lowercase hex. */
+    static String sha256Hex(Path file) throws IOException {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            try (InputStream in = Files.newInputStream(file)) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) != -1) {
+                    md.update(buf, 0, n);
+                }
+            }
+            return HexFormat.of().formatHex(md.digest());
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IOException("SHA-256 not available", e);
+        }
+    }
+
+    private static String fetchSha256(String shaUrl) {
+        try {
+            URLConnection conn = new URI(shaUrl).toURL().openConnection();
+            conn.setConnectTimeout(15_000);
+            conn.setReadTimeout(30_000);
+            try (InputStream in = conn.getInputStream()) {
+                return parseSha256(new String(in.readNBytes(4096), StandardCharsets.UTF_8));
+            }
+        } catch (Exception e) {
+            LOG.warn("Could not fetch checksum {}: {}", shaUrl, e.getMessage());
+            return null;
+        }
+    }
+
+    private static void downloadTo(String url, Path target) throws Exception {
+        URLConnection conn = new URI(url).toURL().openConnection();
+        conn.setConnectTimeout(15_000);
+        conn.setReadTimeout(120_000);
+        try (InputStream in = conn.getInputStream()) {
+            Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private static void moveIntoPlace(Path tmp, Path cached) throws IOException {
+        try {
+            Files.move(tmp, cached, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException e) {
+            Files.move(tmp, cached, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 

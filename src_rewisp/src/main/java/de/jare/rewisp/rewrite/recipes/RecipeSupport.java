@@ -108,15 +108,16 @@ public final class RecipeSupport {
     }
 
     /**
-     * Does the class declaration belong to the target {@code className}? If the type is resolved, the
-     * qualified name decides; otherwise (or if it does not match) the simple name of the target.
+     * Does the class declaration belong to the target {@code className}? If the type is resolved,
+     * ONLY the qualified name decides (N64: a same-named nested class must not match); the simple-name
+     * fallback applies only when the type is unresolved (RAW project, no classpath).
      */
     public static boolean matchesClass(String className, J.ClassDeclaration c) {
         if (className == null) {
             return false;
         }
-        if (c.getType() != null && className.equals(c.getType().getFullyQualifiedName())) {
-            return true;
+        if (c.getType() != null) {
+            return className.equals(c.getType().getFullyQualifiedName());
         }
         return simpleName(className).equals(c.getSimpleName());
     }

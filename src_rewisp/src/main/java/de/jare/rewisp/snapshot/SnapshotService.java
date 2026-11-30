@@ -32,8 +32,6 @@ public class SnapshotService {
      *   <li>SNAPSHOT_COMPLETED - when the snapshot was created successfully</li>
      * </ul>
      */
-    private volatile SnapshotListener listener = SnapshotListener.NONE;
-
     public ProjectSnapshot captureStable(ProjectEntry entry, long sequence) throws IOException {
         Path sourceRoot = entry.originalProjectDir();
 
@@ -48,14 +46,9 @@ public class SnapshotService {
                 SnapshotId id = new SnapshotId(entry.name(), sequence, rootHash);
                 ProjectSnapshot snapshot = new ProjectSnapshot(id, entry.name(), firstRead, Instant.now());
                 
-                // Event für erfolgreichen Snapshot veröffentlichen
-                listener.onSnapshotAttempt(entry.name(), id, snapshot, attempt + 1, false);
-                
                 return snapshot;
             }
 
-            // Race erkannt — Event veröffentlichen und wiederholen
-            listener.onSnapshotAttempt(entry.name(), null, null, attempt + 1, true);
         }
 
         throw new IOException("SNAPSHOT_RACE: could not capture stable snapshot after "
@@ -229,10 +222,18 @@ public class SnapshotService {
         });
         Map<Path, FileSnapshot> snap = snapshot.files();
         if (onDisk.size() != snap.size()) return true;
+        long now = System.currentTimeMillis();
         for (Map.Entry<Path, FileSnapshot> e : onDisk.entrySet()) {
             FileSnapshot s = snap.get(e.getKey());
             if (s == null) return true;
             if (e.getValue().size() != s.size() || e.getValue().lastModifiedMillis() != s.lastModifiedMillis()) {
+                return true;
+            }
+            // N56: racy window (like git's refreshFiles): a file whose mtime lies within the
+            // window may have changed content while keeping size+mtime identical (coarse mtime
+            // resolution, toMillis truncation) — treat it as a candidate and let the full
+            // capture+hash decide instead of trusting metadata alone
+            if (now - e.getValue().lastModifiedMillis() < RACY_WINDOW_MILLIS) {
                 return true;
             }
         }

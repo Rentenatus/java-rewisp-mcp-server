@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Set;
 
 import de.jare.rewisp.api.RewispDriver.AddFieldRequest;
 import de.jare.rewisp.api.RewispDriver.EditResult;
@@ -19,7 +18,6 @@ import de.jare.rewisp.model.ErrorType;
 import de.jare.rewisp.model.ProjectEntry;
 import de.jare.rewisp.rewrite.RewriteEngine;
 import de.jare.rewisp.util.JavaNames;
-import de.jare.rewisp.util.PathUtils;
 
 import spoon.reflect.declaration.CtType;
 
@@ -76,6 +74,15 @@ final class AddFieldOperations {
         // ========== PHASE 1: SPOON PRE-ANALYSIS (read-only) ==========
         CtType<?> targetType = EditSupport.requireType(entry, className);
 
+        // N61: interface fields are implicitly public static final — 'private' would not compile
+        if (targetType.isInterface() && modifiers != null
+                && java.util.Arrays.asList(modifiers.trim().split("[\\s,]+")).contains("private")) {
+            throw new RewispException(ErrorType.INVALID_PARAMS,
+                    "Interface fields are implicitly public static final; 'private' is not allowed (target '"
+                            + className + "')",
+                    ctx("className", className, "fieldName", fieldName, "modifiers", modifiers));
+        }
+
         Path targetFile = EditSupport.sourceFile(targetType);
         if (targetFile == null) {
             throw new RewispException(ErrorType.NO_SOURCE_FILE,
@@ -109,8 +116,6 @@ final class AddFieldOperations {
         }
 
         // ========== PHASE 2/3: OPENREWRITE EDIT + APPLY ==========
-        Path relativeFile = PathUtils.relativizeFromRoot(entry.originalProjectDir(), targetFile);
-
         Map<String, String> params = new HashMap<>();
         params.put("className", className);
         params.put("fieldName", fieldName);
@@ -119,7 +124,7 @@ final class AddFieldOperations {
         params.put("initializer", initializer != null ? initializer : "");
         params.put("imports", String.join(",", importResult.importsToAdd()));
 
-        RewriteEdit edit = new RewriteEdit(RECIPE_ID, params, Set.of(relativeFile), false, false,
+        RewriteEdit edit = EditSupport.singleTargetEdit(RECIPE_ID, params, entry, targetFile, false, false,
                 ctx("className", className, "fieldName", fieldName),
                 "OpenRewrite produced no changes for field " + fieldName + " on " + className + ".",
                 "The target class may not be found by the recipe. Verify className matches the source file.",

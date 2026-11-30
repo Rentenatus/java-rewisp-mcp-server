@@ -10,7 +10,6 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 import de.jare.rewisp.api.RewispDriver.EditResult;
@@ -22,7 +21,6 @@ import de.jare.rewisp.model.ErrorType;
 import de.jare.rewisp.model.ProjectEntry;
 import de.jare.rewisp.rewrite.RewriteEngine;
 import de.jare.rewisp.util.JavaNames;
-import de.jare.rewisp.util.PathUtils;
 
 import spoon.reflect.declaration.CtMethod;
 import spoon.reflect.declaration.CtType;
@@ -130,7 +128,7 @@ final class ReplaceMethodBodyOperations {
         }
 
         // ========== PHASE 2/3: OPENREWRITE EDIT + APPLY ==========
-        Path relativeFile = PathUtils.relativizeFromRoot(entry.originalProjectDir(), targetFile);
+        // N72: target relativization happens in EditSupport.singleTargetEdit
 
         Map<String, String> params = new HashMap<>();
         params.put("className", className);
@@ -139,7 +137,7 @@ final class ReplaceMethodBodyOperations {
         params.put("newBody", newBody != null ? newBody : "");
         params.put("imports", String.join(",", importResult.importsToAdd()));
 
-        RewriteEdit edit = new RewriteEdit(RECIPE_ID, params, Set.of(relativeFile), false, false,
+        RewriteEdit edit = EditSupport.singleTargetEdit(RECIPE_ID, params, entry, targetFile, false, false,
                 ctx("className", className, "methodName", methodName),
                 "OpenRewrite produced no changes replacing body of " + methodName + ".",
                 "The method may not be found by the recipe. Verify className/methodName/signature.",

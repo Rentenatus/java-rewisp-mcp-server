@@ -169,6 +169,13 @@ public abstract class BaseTool implements McpTool {
             CallToolResult err = error("internal error: " + e.getMessage() + hint);
             ToolCallGuard.end(trace, true, e.getMessage(), e);
             return err;
+        } catch (Throwable t) {
+            // N104: java.lang.Error (e.g. StackOverflowError from Spoon) must not leave the
+            // trace dangling — no DONE line, ThreadLocal stuck on the pooled thread
+            String hint = trace != null ? " | " + ToolCallGuard.hint(trace.traceId()) : "";
+            CallToolResult err = error("internal error: " + t + hint);
+            ToolCallGuard.end(trace, true, String.valueOf(t.getMessage()), t);
+            return err;
         } finally {
             expiredNames.remove();
             afterCall();
@@ -205,8 +212,14 @@ public abstract class BaseTool implements McpTool {
     /**
      * Extracts a string argument from the request.
      */
+    /** N102: {@code request.arguments()} may be null (tools with {@code required: []}) — never NPE. */
+    private static Map<String, Object> args(CallToolRequest request) {
+        Map<String, Object> a = request.arguments();
+        return a == null ? Map.of() : a;
+    }
+
     protected static String arg(CallToolRequest request, String key) {
-        Object val = request.arguments().get(key);
+        Object val = args(request).get(key);
         return val == null ? null : val.toString(); // tolerant: auch Zahlen und Booleans als Text
     }
 
@@ -214,22 +227,28 @@ public abstract class BaseTool implements McpTool {
      * Extracts a boolean argument from the request, defaulting to {@code false}.
      */
     protected static boolean boolArg(CallToolRequest request, String key) {
-        return toBoolean(request.arguments().get(key));
+        return toBoolean(args(request).get(key));
     }
 
     /**
      * Tolerant boolean conversion: {@code Boolean}, the texts "true"/"false" (case-insensitive)
-     * and numbers (non-zero = true); anything else is {@code false}.
+     * and numbers (non-zero = true). N105: anything else is an error instead of silently
+     * {@code false} (a typo like "yes" on {@code dryRun} must not silently write to disk).
      */
     protected static boolean toBoolean(Object val) {
+        if (val == null) return false;
         if (val instanceof Boolean b) return b;
         if (val instanceof Number n) return n.doubleValue() != 0;
-        return val != null && Boolean.parseBoolean(val.toString().trim());
+        String s = val.toString().trim();
+        if (s.isEmpty()) return false;
+        if (s.equalsIgnoreCase("true")) return true;
+        if (s.equalsIgnoreCase("false")) return false;
+        throw new IllegalArgumentException("Not a boolean: '" + val + "' (use true or false)");
     }
 
     /** Tolerant integer conversion (number or text); {@code defaultValue} when missing or invalid. */
     protected static int intArg(CallToolRequest request, String key, int defaultValue) {
-        Object val = request.arguments().get(key);
+        Object val = args(request).get(key);
         if (val instanceof Number n) return n.intValue();
         if (val == null) return defaultValue;
         try {
@@ -247,7 +266,7 @@ public abstract class BaseTool implements McpTool {
      */
     @SuppressWarnings("unchecked")
     protected static List<String> stringListArg(CallToolRequest request, String key) {
-        Object val = request.arguments().get(key);
+        Object val = args(request).get(key);
         if (val == null) return List.of();
         List<String> result = new ArrayList<>();
         if (val instanceof List<?> list) {
@@ -327,14 +346,15 @@ public abstract class BaseTool implements McpTool {
                 json.put("logHint", ToolCallGuard.hint(trace.traceId()));
                 content = DOMAIN_ERROR_MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(json);
             }
-            log.warn("Domain error [{}] {} | context={} | trace={}", errorType, message, context,
-                    trace != null ? trace.traceId() : "none");
+            log.warn("Domain error [{}] {} | context={} | trace={}", errorType,
+                    ToolCallGuard.sanitizeForLog(message), ToolCallGuard.sanitizeForLog(String.valueOf(context)),
+                    trace != null ? trace.traceId() : "none"); // N77: no forged lines via CR/LF in message/context
             return McpSchema.CallToolResult.builder()
                     .addTextContent(content)
                     .isError(true)
                     .build();
         } catch (Exception e) {
-            log.warn("Domain error fallback [{}]: {}", errorType, message);
+            log.warn("Domain error fallback [{}]: {}", errorType, ToolCallGuard.sanitizeForLog(message)); // N77
             return McpSchema.CallToolResult.builder()
                     .addTextContent("Domain error [" + errorType + "]: " + message)
                     .isError(true)

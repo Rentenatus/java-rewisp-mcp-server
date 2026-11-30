@@ -12,7 +12,6 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import de.jare.rewisp.api.RewispDriver.AddMethodRequest;
 import de.jare.rewisp.api.RewispDriver.EditResult;
@@ -24,7 +23,6 @@ import de.jare.rewisp.model.ErrorType;
 import de.jare.rewisp.model.ProjectEntry;
 import de.jare.rewisp.rewrite.RewriteEngine;
 import de.jare.rewisp.util.JavaNames;
-import de.jare.rewisp.util.PathUtils;
 
 import spoon.reflect.declaration.CtType;
 
@@ -87,6 +85,16 @@ final class AddMethodOperations {
         // ========== PHASE 1: SPOON PRE-ANALYSIS (read-only) ==========
         CtType<?> targetType = EditSupport.requireType(entry, className);
 
+        // N61: an abstract method in a concrete class would not compile (D2 check has bypasses)
+        if (modifiers != null && Arrays.asList(modifiers.trim().split("[\\s,]+")).contains("abstract")
+                && !targetType.isInterface()
+                && !targetType.getModifiers().contains(spoon.reflect.declaration.ModifierKind.ABSTRACT)) {
+            throw new RewispException(ErrorType.INVALID_PARAMS,
+                    "An 'abstract' method is only allowed in an abstract class or an interface; '"
+                            + className + "' is a concrete class",
+                    ctx("className", className, "methodName", methodName, "modifiers", modifiers));
+        }
+
         Path targetFile = EditSupport.sourceFile(targetType);
         if (targetFile == null) {
             throw new RewispException(ErrorType.NO_SOURCE_FILE,
@@ -131,7 +139,7 @@ final class AddMethodOperations {
         }
 
         // ========== PHASE 2/3: OPENREWRITE EDIT + APPLY ==========
-        Path relativeFile = PathUtils.relativizeFromRoot(entry.originalProjectDir(), targetFile);
+        // N72: target relativization happens in EditSupport.singleTargetEdit
 
         Map<String, String> params = new HashMap<>();
         params.put("className", className);
@@ -142,7 +150,7 @@ final class AddMethodOperations {
         params.put("body", body != null ? body : "");
         params.put("imports", String.join(",", importResult.importsToAdd()));
 
-        RewriteEdit edit = new RewriteEdit(RECIPE_ID, params, Set.of(relativeFile), false, false,
+        RewriteEdit edit = EditSupport.singleTargetEdit(RECIPE_ID, params, entry, targetFile, false, false,
                 ctx("className", className, "methodName", methodName),
                 "OpenRewrite produced no changes for method " + methodName + " on " + className + ".",
                 "The target class may not be found by the recipe. Verify className matches the source file.",

@@ -31,6 +31,11 @@ public final class ProjectLayout {
     public static final List<String> GRADLE_CONFIG_FILES = List.of(
             "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", GRADLE_PROPERTIES_FILE);
 
+    /** N60: version catalog — build-relevant, but lives in a subdirectory (path relative to the project root). */
+    public static final String GRADLE_VERSION_CATALOG_PATH = "gradle/libs.versions.toml";
+    /** Bare file name of the version catalog (for name-based matching). */
+    public static final String GRADLE_VERSION_CATALOG_FILE = "libs.versions.toml";
+
     /** Standard source directory (Maven and Gradle), relative to the project. */
     public static final String MAIN_JAVA_DIR = "src/main/java";
     /** Kotlin/Groovy source directories (Gradle), relative to the project. */
@@ -46,9 +51,10 @@ public final class ProjectLayout {
     /** Name that Spoon delivers for the default package. */
     public static final String UNNAMED_PACKAGE = "unnamed package";
 
-    /** true for pom.xml and the Gradle configuration files (file name without path). */
+    /** true for pom.xml, the Gradle configuration files and the version catalog (file name without path). */
     public static boolean isBuildConfigFile(String fileName) {
-        return POM_FILE.equals(fileName) || GRADLE_CONFIG_FILES.contains(fileName);
+        return POM_FILE.equals(fileName) || GRADLE_CONFIG_FILES.contains(fileName)
+                || GRADLE_VERSION_CATALOG_FILE.equals(fileName);
     }
 
     private ProjectLayout() {

@@ -81,14 +81,24 @@ public final class ToolCallGuard {
      * with the same trace ID, so the AI agent can find it via the logHint in the error
      * message. Without a throwable it stays a one-line DONE message.
      */
+    /**
+     * N77 (DR:M-22): log injection — client/project-controlled strings must not forge log lines;
+     * strip all control characters (incl. CR/LF) before logging.
+     */
+    static String sanitizeForLog(String s) {
+        if (s == null) return null;
+        return s.replaceAll("\\p{Cntrl}+", " "); // runs of control chars -> one space
+    }
+
     public static void end(CallTrace trace, boolean error, String detail, Throwable t) {
         if (trace == null) return;
         long durationMs = (System.nanoTime() - trace.startNanos()) / 1_000_000;
+        detail = sanitizeForLog(detail); // N77: detail may contain project-controlled text with newlines
         if (error) {
             if (t != null) {
                 LOG.warn("DONE [{}] {} ERROR ({} ms) - {}",
                         trace.traceId(), trace.tool(), durationMs,
-                        detail != null ? detail : t.getMessage(), t);
+                        detail != null ? detail : sanitizeForLog(t.getMessage()), t);
             } else {
                 LOG.warn("DONE [{}] {} ERROR ({} ms){}{}", trace.traceId(), trace.tool(), durationMs,
                         phaseSummary(trace), detail != null ? " - " + detail : "");
@@ -184,7 +194,7 @@ public final class ToolCallGuard {
             }
             if (!first) sb.append(", ");
             first = false;
-            String value = String.valueOf(e.getValue());
+            String value = sanitizeForLog(String.valueOf(e.getValue())); // N77: no CR/LF in log lines
             if (value.length() > 120) value = value.substring(0, 120) + "...(" + value.length() + " chars)";
             sb.append(e.getKey()).append("=").append(value);
         }

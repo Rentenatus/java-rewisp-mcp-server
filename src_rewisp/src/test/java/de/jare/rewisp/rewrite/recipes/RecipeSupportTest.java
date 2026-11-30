@@ -56,4 +56,19 @@ class RecipeSupportTest {
     @Test
     void simpleNameNullReturnsEmpty() {
         assertEquals("", RecipeSupport.simpleName(null));
-    }}
+    }
+
+    /** N64 (DR:M-09): with a resolved type only the FQN decides — a same-named class in another package must not match. */
+    @Test
+    void matchesClassWithResolvedTypeIsStrict() {
+        var cu = org.openrewrite.java.JavaParser.fromJavaVersion().build()
+                .parse("package a;\nclass Foo {}\n").findFirst().orElseThrow();
+        var c = ((org.openrewrite.java.tree.J.CompilationUnit) cu).getClasses().get(0);
+        assertTrue(c.getType() != null, "test needs an attributed type");
+        assertTrue(RecipeSupport.matchesClass("a.Foo", c));
+        assertTrue(RecipeSupport.matchesClassStrict("a.Foo", c));
+        org.junit.jupiter.api.Assertions.assertFalse(RecipeSupport.matchesClass("other.Foo", c),
+                "resolved type: simple-name fallback must not match another package");
+        org.junit.jupiter.api.Assertions.assertFalse(RecipeSupport.matchesClassStrict("other.Foo", c));
+    }
+}

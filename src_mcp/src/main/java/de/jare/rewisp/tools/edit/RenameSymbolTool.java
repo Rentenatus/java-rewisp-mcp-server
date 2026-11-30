@@ -46,9 +46,6 @@ import java.util.Set;
  */
 public class RenameSymbolTool extends BaseEditTool {
 
-    /** Recipe-ID in application.yaml. */
-    private static final String RECIPE_ID = "rename-symbol";
-
     /**
      * Constructor with full OpenRewrite support.
      * OpenRewrite is mandatory — there is no Spoon fallback anymore.

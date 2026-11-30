@@ -8,6 +8,7 @@ package de.jare.rewisp.tools.base;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.HashMap;
@@ -50,7 +51,22 @@ class ToolArgumentParsingTest {
         assertFalse(BaseTool.toBoolean("false"));
         assertFalse(BaseTool.toBoolean(0));
         assertFalse(BaseTool.toBoolean(null));
-        assertFalse(BaseTool.toBoolean("yes please"));
+    }
+
+    /** N105: a typo like "yes" must not silently become false (dryRun!) — it is an error. */
+    @Test
+    void boolArg_rejectsNonBooleanText() {
+        assertThrows(IllegalArgumentException.class, () -> BaseTool.toBoolean("yes please"));
+        assertThrows(IllegalArgumentException.class, () -> BaseTool.toBoolean("ja"));
+    }
+
+    /** N102: a request without an arguments object (required: []) must not NPE. */
+    @Test
+    void arg_withNullArgumentsMap_returnsNullInsteadOfNpe() {
+        CallToolRequest noArgs = new CallToolRequest("t", null);
+        assertNull(BaseTool.arg(noArgs, "k"));
+        assertFalse(BaseTool.boolArg(noArgs, "dryRun"));
+        assertEquals(-1, BaseTool.intArg(noArgs, "n", -1));
     }
 
     @Test

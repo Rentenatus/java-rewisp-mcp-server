@@ -10,6 +10,8 @@
   `SN:S-01` (snapshot/event/util) · `RT:P-01` (root/config; `D-`, `E-`, `C-` also occur there) · `BT:B-01` (`build/` package and test hygiene; `D-`, `I-`, `C-`, `T-` also occur there).
 - **Size:** `S` ≤ 1 h · `M` ≤ 0.5 day · `L` ≤ 1–2 days. Each package is mergeable on its own.
 - **Acceptance:** each bug package first gets a **failing regression test**, then the fix.
+- **Done rows:** ✅ + date + one-line summary in the row; the detailed narrative is archived in
+  [`CHANGELOG.md`](../CHANGELOG.md), so this plan stays readable as it grows.
 - **Dependencies** are given in parentheses. Packages without a dependency can run in parallel.
 - Phase order = priority order (data loss → wrong results → cleanup → performance → docs).
 
@@ -234,7 +236,7 @@ Rule: before deleting, grep across `src/main` **and** `src/test`; tests that onl
 | 9.7 ✅ | **DONE 2026-10-31** (`TransactionToolLevelTest`) close test gaps: `edit_line` in a transaction + rollback at tool level; rollback after a failed commit | BT:T-12 | M | 1.1, 1.2 |
 | 9.8 ✅ | **DONE 2026-11-30** — verified by grep: the dead classes (`SpoonEngineImpl`, `SpoonAnalysisCache`, `EffectiveSourceOverlay`, `MetricsCollector`, `EditEventBus`/event package) and their tests (`SpoonEngineImplTest`, `SpoonAnalysisCacheTest`, `EffectiveSourceOverlayTest`, `MetricsCollectorTest`, `EditEventBusTest`, the `checkDirtyFullScan` test methods) were already removed together with the code in phases 6.5/6.11–6.13/8.3; no references remain. Last remainder fixed 2026-11-30: dangling `{@link DirtyChecker#checkDirtyFullScan}` in `DirtyCheckTest` Javadoc → `checkDirtyAgainstSnapshot` | BT:T-10 | S | 6.5, 6.11–6.13 |
 | 9.4 ✅ | **DONE 2026-10-31** (group 11 in ROADMAP.md booked as implemented) re-plan roadmap group 11 (post-edit validation) after D2 | RW:C-01 | M | D2 |
-| 9.5 | Update the documentation state in the ROADMAP.md changelog after each phase | — | ongoing | — |
+| 9.5 | Record completed phases in [`CHANGELOG.md`](../CHANGELOG.md) (newest first under `Unreleased`/version); ROADMAP.md keeps the current state only, BUGS.md only open bugs | — | ongoing | — |
 
 ## Phase 10 — Improvements from the 2026-11-28 live session (suggestions, prioritized)
 

@@ -58,6 +58,13 @@ public class LombokDetector {
     private static final Pattern GRADLE_DEP_BOM = Pattern.compile(
             "org\\.projectlombok\\s*:\\s*lombok\\s*:\\s*\\$",
             Pattern.CASE_INSENSITIVE);
+    /**
+     * N54 (DR:H-01): a version string is project-controlled (pom.xml/gradle). It is used in
+     * cache file names and download URLs, so only plain version tokens are accepted — anything
+     * with path separators, {@code ..}, whitespace or shell/URL metacharacters is rejected (null).
+     */
+    private static final Pattern SAFE_VERSION = Pattern.compile(
+            "[0-9]+(\\.[0-9]+){0,3}([-.][A-Za-z0-9]+)*");
 
 /**
  * Detects Lombok usage and version by scanning {@code pom.xml} or {@code build.gradle}.
@@ -177,6 +184,7 @@ public class LombokDetector {
         if (v.toLowerCase(Locale.ROOT).startsWith("v")) {
             v = v.substring(1);
         }
-        return v;
+        // N54: reject anything that could escape a cache dir or manipulate a URL (full match)
+        return SAFE_VERSION.matcher(v).matches() ? v : null;
     }
 }

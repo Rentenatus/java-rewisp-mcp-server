@@ -213,10 +213,40 @@ final class ProjectOperations {
                 if (stored == null) stored = entry.sourceFingerprints().get(abs.normalize());
                 if (stored == null) continue;
                 Fingerprint onDisk = new Fingerprint(Files.getLastModifiedTime(abs).toMillis(), Files.size(abs));
-                if (!stored.equals(onDisk) && !changed.contains(rel)) changed.add(rel);
+                // N59: Fingerprint-Mismatch an einer eigenen Datei nur melden, wenn sich auch der
+                // Inhalt geaendert hat (reiner touch = Metadaten-only, kein CONTENT_CHANGED)
+                if (!stored.equals(onDisk) && contentChangedSinceEffectiveSnapshot(manager, entry, root, abs)
+                        && !changed.contains(rel)) {
+                    changed.add(rel);
+                }
             } catch (IOException e) {
                 // nicht lesbar: kein Urteil
             }
+        }
+    }
+
+    /**
+     * N59: compares the disk content hash of an own-edited file with the hash in the effective
+     * snapshot (which reflects our own last write). Conservative: on any doubt, true.
+     */
+    private static boolean contentChangedSinceEffectiveSnapshot(ProjectManager manager, ProjectEntry entry,
+                                                                Path root, Path abs) {
+        try {
+            String diskHash = new de.jare.rewisp.snapshot.ContentHasher().sha256(
+                    de.jare.rewisp.util.SourceFiles.readText(abs));
+            // N59: primary baseline = the content hash of our own last write (EditManager);
+            // fallback = the effective snapshot's hash
+            var em = manager.editManager();
+            String written = em != null ? em.writtenContentHash(abs) : null;
+            if (written != null) return !diskHash.equals(written);
+            var state = manager.getProjectState(entry.name());
+            if (state == null || state.snapshot() == null) return true;
+            Path relPath = PathUtils.relativizeFromRoot(root, abs);
+            var snapFile = relPath != null ? state.snapshot().files().get(relPath) : null;
+            if (snapFile == null || snapFile.contentHash() == null) return true;
+            return !diskHash.equals(snapFile.contentHash());
+        } catch (IOException | RuntimeException e) {
+            return true; // nicht lesbar: konservativ als geaendert melden
         }
     }
 

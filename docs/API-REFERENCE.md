@@ -97,11 +97,11 @@ nothing is written.
 
 | Category | Count |
 |----------|-------|
-| Project lifecycle | 9 |
+| Project lifecycle | 10 |
 | SPOON analysis (read-only) | 10 |
 | REWRITE edits | 13 |
 | Transactions | 5 |
-| **Total** | **37** |
+| **Total** | **38** |
 
 Compared to 53 tools in `feature/rewrite`: removed were the
 plan-based apply path (4 tools + PlanStore/CommitService/RewriteTransactionManager/

@@ -11,7 +11,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 import de.jare.rewisp.analysis.ReferenceFinder;
@@ -24,7 +23,6 @@ import de.jare.rewisp.edit.StringLiteralScanner;
 import de.jare.rewisp.model.ErrorType;
 import de.jare.rewisp.model.ProjectEntry;
 import de.jare.rewisp.rewrite.RewriteEngine;
-import de.jare.rewisp.util.PathUtils;
 
 import spoon.reflect.declaration.CtMethod;
 import spoon.reflect.declaration.CtType;
@@ -52,6 +50,12 @@ final class RemoveMemberOperations {
         String memberName = request.memberName();
         String scope = request.scope() == null ? "method" : request.scope();
         String signature = request.signature();
+        // N105: a typo in mode ("haerd") must not silently become "safe" — reject unknown values
+        if (request.mode() != null && !"safe".equals(request.mode()) && !"hard".equals(request.mode())) {
+            throw new RewispException(ErrorType.INVALID_PARAMS,
+                    "mode must be 'safe' or 'hard', got '" + request.mode() + "'",
+                    ctx("tool", "remove_member", "mode", request.mode()));
+        }
         boolean hard = "hard".equals(request.mode());
 
         EditPipeline.requireEditable(entry);
@@ -97,7 +101,7 @@ final class RemoveMemberOperations {
         }
 
         // ========== PHASE 2/3: OPENREWRITE EDIT + APPLY ==========
-        Path relativeFile = PathUtils.relativizeFromRoot(entry.originalProjectDir(), targetFile);
+        // N72: target relativization happens in EditSupport.singleTargetEdit
 
         Map<String, String> params = new HashMap<>();
         params.put("className", className);
@@ -106,7 +110,7 @@ final class RemoveMemberOperations {
         params.put("signature", signature != null ? signature : "");
         params.put("hard", String.valueOf(hard));
 
-        RewriteEdit edit = new RewriteEdit(RECIPE_ID, params, Set.of(relativeFile), false, false,
+        RewriteEdit edit = EditSupport.singleTargetEdit(RECIPE_ID, params, entry, targetFile, false, false,
                 ctx("className", className, "memberName", memberName),
                 "OpenRewrite produced no changes for removing " + memberName
                         + " from " + className + ".",

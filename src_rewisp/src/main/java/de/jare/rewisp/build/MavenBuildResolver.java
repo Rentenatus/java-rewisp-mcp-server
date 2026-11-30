@@ -194,10 +194,6 @@ public final class MavenBuildResolver implements BuildResolver {
         try { Files.deleteIfExists(path); } catch (IOException e) { LOG.debug("Could not delete {}: {}", path, e.getMessage()); }
     }
 
-    private static String tail(String s, int max) {
-        return s.length() <= max ? s : "..." + s.substring(s.length() - max);
-    }
-
     private String runMaven(Path projectRoot, List<String> args,
                            ResolveOptions options)
             throws BuildResolutionException {

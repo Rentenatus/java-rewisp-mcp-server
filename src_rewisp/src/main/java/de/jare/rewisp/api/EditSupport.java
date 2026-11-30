@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import de.jare.rewisp.analysis.TypeLookup;
 import de.jare.rewisp.analysis.TypeNotFoundException;
@@ -49,6 +50,19 @@ final class EditSupport {
      * True when the file (after resolving {@code ..} and symlinks) lies under the project directory.
      * Containment check for all write paths built from user input (ED:E-51).
      */
+    /**
+     * N72 (DR:M-17): single factory for the standard single-target {@link RewriteEdit}
+     * (was duplicated 12× across the Operations classes): relativizes the target file against
+     * the project root and wraps it as the one-element target set.
+     */
+    static RewriteEdit singleTargetEdit(String recipeId, Map<String, String> params, ProjectEntry entry,
+            Path targetFile, boolean broadScope, boolean precheckFingerprints, Map<String, Object> errorContext,
+            String noChangesMessage, String noChangesHint, String logEntry) {
+        Path relativeFile = PathUtils.relativizeFromRoot(entry.originalProjectDir(), targetFile);
+        return new RewriteEdit(recipeId, params, Set.of(relativeFile), broadScope, precheckFingerprints,
+                errorContext, noChangesMessage, noChangesHint, logEntry);
+    }
+
     static boolean isInsideProject(ProjectEntry entry, Path file) {
         if (file == null) {
             return false;

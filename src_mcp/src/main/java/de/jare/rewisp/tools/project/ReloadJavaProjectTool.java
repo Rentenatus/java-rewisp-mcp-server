@@ -80,7 +80,7 @@ public class ReloadJavaProjectTool extends BaseProjectTool {
     @Override
     public CallToolResult doHandle(McpSyncServerExchange exchange, CallToolRequest request) {
         String name = arg(request, "name");
-        Boolean expiredArg = request.arguments().get("expired") == null ? null : toBoolean(request.arguments().get("expired"));
+        Boolean expiredArg = arg(request, "expired") == null ? null : toBoolean(arg(request, "expired")); // N102: arguments may be null
         boolean expired = expiredArg != null && expiredArg;
 
         var reloaded = driver.reloadProjects(name, expired);

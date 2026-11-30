@@ -36,8 +36,6 @@ import de.jare.rewisp.edit.EditManager;
 import java.util.List;
 import java.util.Map;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * The {@code RebootSpoonTool} — discards all loaded projects and resets the
@@ -52,8 +50,6 @@ import org.slf4j.LoggerFactory;
  * @author Janusch Rentenatus
  */
 public class RebootSpoonTool extends BaseProjectTool {
-
-    private static final Logger LOG = LoggerFactory.getLogger(RebootSpoonTool.class);
 
     public RebootSpoonTool(ProjectManager manager, EditManager editManager) {
         super(manager);

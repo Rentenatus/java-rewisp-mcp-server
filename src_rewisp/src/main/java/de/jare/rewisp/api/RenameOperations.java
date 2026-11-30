@@ -147,6 +147,9 @@ final class RenameOperations {
                 editManager.moveFile(oldFile, newFile);
                 editManager.logEdit("rename_symbol: renamed file "
                         + oldFile.getFileName() + " -> " + newFile.getFileName());
+                // N65 verified covered without extra markDirty: writeFile/commit already puts the
+                // file into dirtyFiles (modelDirty), and the AP-10.2 probe detects the key-set
+                // change — regression guard: RenameClassDirtyTest
             }
         }
 
