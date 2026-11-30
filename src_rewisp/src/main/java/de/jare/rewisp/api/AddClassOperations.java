@@ -142,7 +142,7 @@ final class AddClassOperations {
         // Enum-Bodies überspringen (Enum-Konstanten sind keine Typen).
         var importResult = new AutoImportResolver.Result(List.of(), List.of());
         if (body != null && !body.isBlank() && !"enum".equals(type)) {
-            importResult = new AutoImportResolver().resolve(entry, null, body, request.imports());
+            importResult = new AutoImportResolver().resolve(entry, null, body, request.imports(), className);
             if (!importResult.unresolvedTypes().isEmpty()) {
                 throw new RewispException(ErrorType.UNRESOLVED_TYPES,
                         "Cannot resolve type(s) in body: " + importResult.unresolvedTypes()

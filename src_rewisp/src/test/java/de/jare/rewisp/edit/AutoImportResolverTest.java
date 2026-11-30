@@ -29,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -473,6 +474,109 @@ class AutoImportResolverTest {
                 "nested type of another class must resolve, got unresolved: " + result.unresolvedTypes());
         assertTrue(result.importsToAdd().contains("model.Holder.Inner"),
                 "import of the nested FQN expected, got: " + result.importsToAdd());
+        mgr.remove(entry.name());
+    }
+
+    /** N11: add_class body — self-reference (constructor/static factory) and own constant are no types. */
+    @Test
+    void n11_selfReferenceAndOwnConstantInNewClassBodyNotUnresolved() throws Exception {
+        Path src = tempDir.resolve("src");
+        Files.createDirectories(src);
+        Files.writeString(src.resolve("X.java"), "class X {}\n");
+
+        ProjectManager mgr = new ProjectManager();
+        ProjectEntry entry = mgr.load(src.toString(), null, null, true, true);
+
+        AutoImportResolver resolver = new AutoImportResolver();
+        // add_class scenario: targetClass == null, class name passed as selfSimpleName
+        var result = resolver.resolve(entry, null,
+                "private static final int SIZE = 8;\n"
+                        + "public int[] cells = new int[SIZE];\n"
+                        + "public static Grid create() { return new Grid(); }",
+                List.of(), "Grid");
+
+        assertTrue(result.unresolvedTypes().isEmpty(),
+                "self-reference/own constant must not be unresolved, got: " + result.unresolvedTypes());
+        assertTrue(result.importsToAdd().isEmpty(), "no imports expected, got: " + result.importsToAdd());
+        mgr.remove(entry.name());
+    }
+
+    /** N11: field constant of the target class used in a method body is a field access, not a type. */
+    @Test
+    void n11_fieldConstantOfTargetClassInBodyNotUnresolved() throws Exception {
+        Path src = tempDir.resolve("src");
+        Files.createDirectories(src);
+        Files.writeString(src.resolve("Board.java"), """
+            class Board {
+                static final int SIZE = 8;
+                int[] cells = new int[SIZE];
+            }
+            """);
+
+        ProjectManager mgr = new ProjectManager();
+        ProjectEntry entry = mgr.load(src.toString(), null, null, true, true);
+        CtType<?> board = entry.model().getAllTypes().stream()
+                .filter(t -> t.getSimpleName().equals("Board"))
+                .findFirst().orElseThrow();
+
+        AutoImportResolver resolver = new AutoImportResolver();
+        var result = resolver.resolve(entry, board, "int[] copy = new int[SIZE];");
+
+        assertTrue(result.unresolvedTypes().isEmpty(),
+                "field constant must not be unresolved, got: " + result.unresolvedTypes());
+        mgr.remove(entry.name());
+    }
+
+    /** N11: local constant declared in the same body text is not a type. */
+    @Test
+    void n11_localConstantDeclaredInBodyNotUnresolved() throws Exception {
+        Path src = tempDir.resolve("src");
+        Files.createDirectories(src);
+        Files.writeString(src.resolve("X.java"), "class X {}\n");
+
+        ProjectManager mgr = new ProjectManager();
+        ProjectEntry entry = mgr.load(src.toString(), null, null, true, true);
+        CtType<?> type = entry.model().getAllTypes().stream().findFirst().orElseThrow();
+
+        AutoImportResolver resolver = new AutoImportResolver();
+        var result = resolver.resolve(entry, type, "int LIMIT = 10;\nreturn new int[LIMIT];");
+
+        assertTrue(result.unresolvedTypes().isEmpty(),
+                "local constant must not be unresolved, got: " + result.unresolvedTypes());
+        mgr.remove(entry.name());
+    }
+
+    /** N11 regression guard: a real project type in the same body is still detected. */
+    @Test
+    void n11_realTypeAlongsideOwnConstantStillDetected() throws Exception {
+        Path src = tempDir.resolve("src");
+        Files.createDirectories(src.resolve("com/pkg/model"));
+        Files.createDirectories(src.resolve("com/pkg/app"));
+        Files.writeString(src.resolve("com/pkg/model/Service.java"), """
+            package com.pkg.model;
+            class Service {
+                String getName() { return "Service"; }
+            }
+            """);
+        Files.writeString(src.resolve("com/pkg/app/Client.java"), """
+            package com.pkg.app;
+            class Client {}
+            """);
+
+        ProjectManager mgr = new ProjectManager();
+        ProjectEntry entry = mgr.load(src.toString(), null, null, true, true);
+        CtType<?> client = entry.model().getAllTypes().stream()
+                .filter(t -> t.getSimpleName().equals("Client"))
+                .findFirst().orElseThrow();
+
+        AutoImportResolver resolver = new AutoImportResolver();
+        var result = resolver.resolve(entry, client,
+                "int SIZE = 3;\nreturn new Service().getName() + SIZE;");
+
+        assertTrue(result.unresolvedTypes().isEmpty(),
+                "got unresolved: " + result.unresolvedTypes());
+        assertTrue(result.importsToAdd().contains("com.pkg.model.Service"),
+                "project type must still yield an import, got: " + result.importsToAdd());
         mgr.remove(entry.name());
     }
 }

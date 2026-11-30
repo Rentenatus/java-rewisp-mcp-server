@@ -248,6 +248,7 @@ Rule: before deleting, grep across `src/main` **and** `src/test`; tests that onl
 | 10.6 ✅ | **CLOSED 2026-11-28 — not applicable:** `list_releases` is not a rewisp tool (GitHub connector in the live session) | BUGS:N51 | S | — |
 | 10.7 ✅ | **DONE 2026-11-28** (`QuickWin1128Test`): `check_project_dirty` without `name` defaults to the single loaded project, otherwise errors with the project names | BUGS:N52 | S | — |
 | 10.8 ✅ | **DONE 2026-11-28** (`QuickWin1128Test`): `search_source` optional `queries` array — multiple literal terms, merged (per line the summed occurrences); `query` unchanged, one of both required | BUGS:N53 | S | 3.12 |
+| 10.9 ✅ | **DONE 2026-11-29** (`AutoImportResolverTest` n11_* 4 cases, red-first; live-verified against the 1.1.3 server). **BUG #11 fixed:** `AutoImportResolver.resolve` gained a `selfSimpleName` parameter (used by `add_class`, where `targetClass` is null) — self-references (`new Grid()`, `Grid.create()`) are no unresolved types; names declared in the body itself (`int SIZE = 8;`) and fields/constants of the target class incl. superclasses are skipped as member accesses. **BUGS #14/#15/#16 reconciled as fixed** (live-verified 2026-11-29): #14 old entry kept until the new one is fully built (`ProjectManagerFailedLoadTest`); #15 reads refresh from disk (AP-10.2/N48); #16 pre-edit analysis uses the model rebuilt from the effective state (N32 + AP-10.2) | BUGS:#11, #14, #15, #16 | S | 4.5 |
 
 ---
 

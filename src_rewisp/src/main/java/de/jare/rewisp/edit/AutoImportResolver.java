@@ -93,16 +93,29 @@ public class AutoImportResolver {
      */
     public Result resolve(ProjectEntry entry, CtType<?> targetClass, String bodyText,
                           List<String> manualImports) {
+        return resolve(entry, targetClass, bodyText, manualImports, null);
+    }
+
+    /**
+     * As {@link #resolve(ProjectEntry, CtType, String, List)}, but with an explicit
+     * {@code selfSimpleName}: the simple name of the type the text will live in — the
+     * target class, or the name of the class being created ({@code add_class}, where
+     * {@code targetClass} is null). References to it (constructor calls, static
+     * factories, self-references) are not imports (N11).
+     */
+    public Result resolve(ProjectEntry entry, CtType<?> targetClass, String bodyText,
+                          List<String> manualImports, String selfSimpleName) {
         // targetClass may be null when creating a brand-new class (no existing
         // type yet). In that case there is no existing import scope, same-package
         // membership, or self-reference to skip.
         try (ProjectClassLoader loader = ProjectClassLoader.of(entry)) {
-            return resolve(entry, targetClass, bodyText, manualImports, loader);
+            return resolve(entry, targetClass, bodyText, manualImports, loader, selfSimpleName);
         }
     }
 
     private Result resolve(ProjectEntry entry, CtType<?> targetClass, String bodyText,
-                           List<String> manualImports, ProjectClassLoader loader) {
+                           List<String> manualImports, ProjectClassLoader loader,
+                           String selfSimpleName) {
         Set<String> alreadyImported = targetClass != null ? collectImportedTypeNames(targetClass) : new HashSet<>();
         Set<String> projectTypeNames = collectProjectTypeNames(entry);
         Set<String> javaLangTypes = collectJavaLangTypes();
@@ -123,6 +136,16 @@ public class AutoImportResolver {
         Set<String> potentialTypes = extractTypeNames(bodyText);
         potentialTypes.removeAll(typeParameters);
 
+        // N11: names declared in the text itself (variables/fields/constants like
+        // "int SIZE = 8;") and fields/constants of the target class are member
+        // accesses, not type references.
+        potentialTypes.removeAll(collectDeclaredVariableNames(bodyText));
+        if (targetClass != null) potentialTypes.removeAll(collectFieldNames(targetClass));
+        String selfName = selfSimpleName != null && !selfSimpleName.isBlank()
+                ? selfSimpleName
+                : (targetClass != null ? targetClass.getSimpleName() : null);
+        if (selfName != null) potentialTypes.remove(selfName);
+
         List<String> importsToAdd = new ArrayList<>();
         List<String> unresolved = new ArrayList<>();
 
@@ -141,8 +164,8 @@ public class AutoImportResolver {
                         : pkg + "." + simpleName;
                 if (projectTypeNames.contains(samePackageQualified)) continue;
             }
-            // Check if it's the target class itself
-            if (targetClass != null && targetClass.getSimpleName().equals(simpleName)) continue;
+            // Check if it's the target class itself (or the class being created)
+            if (selfName != null && selfName.equals(simpleName)) continue;
 
             // Nested types of the target class (or its enclosing types) are in
             // scope without an import (Java scoping) — skip them.
@@ -354,7 +377,39 @@ public class AutoImportResolver {
     }
 
     /**
-     * {@code true} when the identifier directly follows a type (identifier, {@code ]} or {@code >}) and
+     * Names of variables/fields/constants declared in the text itself
+     * ({@code int SIZE = 8;}, {@code Foo bar, baz;}): usages of these names elsewhere
+     * in the text are member/local accesses, not type references (N11).
+     */
+    private static Set<String> collectDeclaredVariableNames(String bodyText) {
+        Set<String> names = new HashSet<>();
+        String codeOnly = blankStaticAccess(blankNonCode(bodyText));
+        if (codeOnly == null) return names;
+        Matcher m = Pattern.compile("(?<![\\w.$])([A-Za-z_][A-Za-z0-9_]*)\\b").matcher(codeOnly);
+        while (m.find()) {
+            if (isDeclaredVariableName(codeOnly, m.start(1), m.end(1))) names.add(m.group(1));
+        }
+        return names;
+    }
+
+    /**
+     * Simple names of all fields (incl. constants and enum constants) of the target class
+     * and its superclasses: using them in a body is a field access, not a type (N11).
+     */
+    private static Set<String> collectFieldNames(CtType<?> targetClass) {
+        Set<String> names = new HashSet<>();
+        for (CtType<?> t = targetClass; t != null; ) {
+            for (var f : t.getFields()) names.add(f.getSimpleName());
+            var supRef = t.getSuperclass();
+            CtType<?> sup = supRef == null ? null : supRef.getTypeDeclaration();
+            if (sup == null || sup == t) break;
+            t = sup;
+        }
+        return names;
+    }
+
+    /**
+     * {@code true} when the identifier directly follows a type (identifier, {@code ]}, {@code >} or {@code ,}) and
      * is followed by {@code =} (not {@code ==}), {@code ;} or {@code ,}: then it names a variable.
      */
     private static boolean isDeclaredVariableName(String code, int start, int end) {
@@ -362,7 +417,7 @@ public class AutoImportResolver {
         while (b >= 0 && Character.isWhitespace(code.charAt(b))) b--;
         if (b < 0) return false;
         char before = code.charAt(b);
-        if (!(Character.isJavaIdentifierPart(before) || before == ']' || before == '>')) return false;
+        if (!(Character.isJavaIdentifierPart(before) || before == ']' || before == '>' || before == ',')) return false;
         int a = end;
         while (a < code.length() && Character.isWhitespace(code.charAt(a))) a++;
         if (a >= code.length()) return false;

@@ -2,7 +2,8 @@
 
 > Only open, unresolved issues. Fixed bugs are not tracked here;
 > they are recorded in the commit messages and the corresponding regression tests.
-> Last updated: 2026-11-28 (N43–N45 from the 2026-11-28 live session, fixed via AP-4.19;
+> Last updated: 2026-11-29 (#11 fixed via AP-10.9; #14/#15/#16 reconciled as fixed after
+> live verification on 1.1.3; N43–N45 from the 2026-11-28 live session, fixed via AP-4.19;
 > N46–N53 improvement suggestions from the same session registered, processing per
 > REVIEW-PLAN phase 10; N18/N20 closed with the AP-0.5/5.4 tests; many N-items are
 > already implemented via the AP packages in REVIEW-PLAN — full reconciliation pending).
@@ -105,7 +106,7 @@ Bug #14 has new facets (RT:P-10, RD:R-09): a fix must also defer watcher, regist
 
 ## Bug #14 — Failed `reload_java_project` ejects the project from the manager
 
-**Status:** Open · **Priority:** High · **Found:** 2026-10-03, live test
+**Status:** ✅ FIXED 2026-11-29 (live-verified on 1.1.3) · **Priority:** High · **Found:** 2026-10-03, live test
 
 **Observation:** A `reload_java_project` that fails on unparseable source code
 removes the project completely from the manager. The second
@@ -130,11 +131,18 @@ old entry on `ProjectLoadException`.
 **Regression test:** When fixing, add a test that triggers a failed
 reload and then runs `find()`/edit on the project.
 
+✅ **FIXED 2026-11-29:** `ProjectManager.loadLocked` keeps the old entry until the new one is
+fully built (`registry.removeByName` only after `buildModel()`); on failure
+`discardFailedLoad` preserves the old entry and only cleans up directories it does
+not use. Regression test: `ProjectManagerFailedLoadTest.failedLoadWithSameName_keepsPreviouslyLoadedProject`.
+Live-verified 2026-11-29 (server 1.1.3): reload with a broken source file keeps the
+project loaded and readable (`list_loaded_projects`, `get_file_content`, `inspect_class`).
+
 ---
 
 ## Bug #15 — Read-after-write staleness: `get_file_content` returns the old snapshot
 
-**Status:** Open · **Priority:** High · **Found:** 2026-10-03, live test
+**Status:** ✅ FIXED 2026-11-29 (live-verified on 1.1.3, AP-10.2/10.3) · **Priority:** High · **Found:** 2026-10-03, live test
 
 **Observation:** After a successful `add_method`,
 `get_file_content` still returns the content **before** the edit. In the live test,
@@ -154,11 +162,18 @@ the content shown is misleading.
 file (the new contents are available in the EditManager), or have
 `get_file_content` read the current files from disk when the state is dirty.
 
+✅ **FIXED 2026-11-29 via AP-10.2/10.3 (N48/N49):** every read goes through
+`ProjectManager.effectiveSnapshot`, which probes the disk (metadata only) and adopts
+a fresh snapshot on change — so after an edit writes to disk, `get_file_content`
+returns the new content immediately (with a one-time "Snapshot refreshed from disk"
+hint). Live-verified 2026-11-29 (server 1.1.3): `edit_line` → `get_file_content`
+shows the new line at once.
+
 ---
 
 ## Bug #16 — Stale Spoon model trap in the pre-edit analysis (candidate)
 
-**Status:** Open (design decision needed) · **Priority:** High ·
+**Status:** ✅ FIXED 2026-11-29 (live-verified on 1.1.3, N32 + AP-10.2) · **Priority:** High ·
 **Found:** 2026-10-03, live test
 
 **Observation:** `add_method` suppressed an actually needed import
@@ -184,11 +199,19 @@ file content (disk/EditManager buffer) instead of from the Spoon model.
 **Workaround until then:** After text edits (`edit_line`) and before the next
 structured analysis, call `reload_java_project`.
 
+✅ **FIXED 2026-11-29 via N32 + AP-10.2:** the Spoon model is rebuilt from the effective
+state (snapshot + dirty files + transaction overlay, which since AP-10.2 also picks
+up external disk changes) whenever the Rewrite state changed, so the pre-edit
+analysis sees the current import scope. Live-verified 2026-11-29 (server 1.1.3):
+after `edit_line` removed `import java.util.ArrayList;`, `add_method` correctly
+reported `UNRESOLVED_TYPES [ArrayList]` instead of silently suppressing the import,
+and re-added it via the `imports` parameter.
+
 ---
 
 ## Bug #11 — `UNRESOLVED_TYPES` false positives (documentation candidate)
 
-**Status:** Open (clarify: fix or document) · **Priority:** Medium ·
+**Status:** ✅ FIXED 2026-11-29 (AP-10.9, live-verified on 1.1.3) · **Priority:** Medium ·
 **Found:** 2026-10-03, Battleship dogfooding
 
 **Observation:** `AutoImportResolver` only knows a type index, no
@@ -204,6 +227,15 @@ field/constant scope. Falsely reported as „unresolved“:
 `extractTypeNames`) or document as a known limitation in ARCHITEKTUR.md
 including workarounds (constants via `add_field` after reload,
 literals instead of constants in bodies, no self-reference in the `add_class` body).
+
+✅ **FIXED 2026-11-29 (AP-10.9):** `AutoImportResolver.resolve` gained a `selfSimpleName`
+parameter (used by `add_class`, where the target class does not exist yet) so
+self-references (`new Grid()`, `Grid.create()`) are no unresolved types; additionally,
+names declared in the body text itself (`int SIZE = 8;`) and fields/constants of the
+target class (incl. superclasses) are recognized as member accesses and skipped.
+Regression tests: `AutoImportResolverTest` n11_* (4 cases, red-first). Live-verified
+2026-11-29 (server 1.1.3): the former repro body (`new int[SIZE]`, `new Grid()`) now
+resolves without `UNRESOLVED_TYPES`.
 
 ---
 
