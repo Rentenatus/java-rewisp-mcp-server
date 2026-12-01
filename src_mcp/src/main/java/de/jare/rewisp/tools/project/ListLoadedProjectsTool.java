@@ -63,7 +63,7 @@ public class ListLoadedProjectsTool extends BaseProjectTool {
 /**
  * Returns the description of this tool.
  */
-    @Override protected String toolDescription() { return "[SPOON] Lists all Java projects currently loaded in memory, including the MCP server version."; }
+    @Override protected String toolDescription() { return "[PROJECT] Lists all Java projects currently loaded in memory, including the MCP server version."; }
 /**
  * Returns the input schema properties for this tool.
  */

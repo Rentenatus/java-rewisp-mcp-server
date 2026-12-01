@@ -23,21 +23,25 @@ import java.util.Set;
  * @param logEntry              entry in the edit log
  * @param checkCompiles         compile check before writing (D2)
  * @param fileMoves             files the edit moves after writing (old -> new path)
+ * @param externalRecipe        an already-instantiated recipe (e.g. from external YAML via
+ *                              {@code transform_project}); when set, {@code recipeId}/{@code params}
+ *                              are only descriptive and the engine runs this recipe directly
  * @author Janusch Rentenatus
  */
 public record RewriteEdit(String recipeId, Map<String, String> params, Set<Path> targetFiles,
         boolean broadScope, boolean precheckFingerprints,
         Map<String, Object> errorContext, String noChangesMessage,
         String noChangesHint, String logEntry,
-        boolean checkCompiles, Map<Path, Path> fileMoves) {
+        boolean checkCompiles, Map<Path, Path> fileMoves,
+        org.openrewrite.Recipe externalRecipe) {
 
-    /** Default: compile check on, no file move. */
+    /** Default: compile check on, no file move, no external recipe. */
     public RewriteEdit(String recipeId, Map<String, String> params, Set<Path> targetFiles,
             boolean broadScope, boolean precheckFingerprints,
             Map<String, Object> errorContext, String noChangesMessage,
             String noChangesHint, String logEntry) {
         this(recipeId, params, targetFiles, broadScope, precheckFingerprints, errorContext, noChangesMessage,
-                noChangesHint, logEntry, true, Map.of());
+                noChangesHint, logEntry, true, Map.of(), null);
     }
 
     /**
@@ -46,7 +50,7 @@ public record RewriteEdit(String recipeId, Map<String, String> params, Set<Path>
      */
     public RewriteEdit withoutCompileCheck() {
         return new RewriteEdit(recipeId, params, targetFiles, broadScope, precheckFingerprints, errorContext,
-                noChangesMessage, noChangesHint, logEntry, false, fileMoves);
+                noChangesMessage, noChangesHint, logEntry, false, fileMoves, externalRecipe);
     }
 
     /**
@@ -55,6 +59,15 @@ public record RewriteEdit(String recipeId, Map<String, String> params, Set<Path>
      */
     public RewriteEdit withFileMoves(Map<Path, Path> moves) {
         return new RewriteEdit(recipeId, params, targetFiles, broadScope, precheckFingerprints, errorContext,
-                noChangesMessage, noChangesHint, logEntry, checkCompiles, Map.copyOf(moves));
+                noChangesMessage, noChangesHint, logEntry, checkCompiles, Map.copyOf(moves), externalRecipe);
+    }
+
+    /**
+     * Attaches an already-instantiated recipe (external YAML, {@code transform_project}); the engine
+     * then runs this recipe directly instead of resolving {@link #recipeId} via the registry.
+     */
+    public RewriteEdit withExternalRecipe(org.openrewrite.Recipe recipe) {
+        return new RewriteEdit(recipeId, params, targetFiles, broadScope, precheckFingerprints, errorContext,
+                noChangesMessage, noChangesHint, logEntry, checkCompiles, fileMoves, recipe);
     }
 }

@@ -39,7 +39,7 @@ public class ProjectRefreshBuildTool extends BaseProjectTool {
     @Override protected boolean requiresProjectLock() { return true; }
     @Override protected String toolName() { return "project_refresh_build"; }
     @Override protected String toolDescription() {
-        return "[SPOON] Resolves the build context (classpath, module structure, source roots) for a project "
+        return "[PROJECT] Resolves the build context (classpath, module structure, source roots) for a project "
             + "on demand. Uses the Maven build resolver to run effective-pom and dependency:build-classpath. "
             + "Returns modules, classpath size, and build fingerprint. The resolved classpath "
             + "supplements the Spoon launcher on the next reload.";

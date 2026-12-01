@@ -12,6 +12,15 @@ Conventions:
 
 ## Unreleased
 
+### 2026-11-30 — transformer + recipe catalog + tooling clarity (discussion outcome: bulk refactors, external recipes, OpenRewrite-vs-Spoon signal)
+
+- **New tools (38 → 40):**
+  - `list_recipes` — catalog of all enabled OpenRewrite recipes (id, display name, description, risk, allowedParameters); read-only.
+  - `transform_project` — runs ONE recipe project-wide (or limited via `scopeFiles`) instead of many single-target edits. Either a registered `recipeId` + `parameters` (unknown parameters are rejected hard — N96 lesson), or an external declarative OpenRewrite YAML via `recipeYaml` (inline) / `recipeFile` (only inside the project or under `~/.rewisp/recipes`, else SECURITY_ERROR). External YAML is resolved against the server classpath only (pinned ClassLoader + cached built-in recipe map; declarative recipes are initialized against it), so project-supplied YAML can never load project classes. `dryRun` defaults to **true**; writes go through the standard EditPipeline (snapshot refresh, D2 compile check, containment N67, fingerprints). Tests: `TransformProjectToolTest` (12).
+- **Pattern/matcher parameter (b):** `replace-method-body` and `remove-member` accept an optional `pattern` (OpenRewrite MethodMatcher syntax, e.g. `*#f()`) — one recipe then hits N matching methods project-wide; invalid patterns fail early with INVALID_PARAMS (`RecipeSupport.matchesPattern`, validated in `TransformProjectOperations`). `pattern` added to `allowedParameters` in `application.yaml`.
+- **Tooling clarity (c):** server `instructions` at initialize now state that edits are applied exclusively via OpenRewrite with lossless printing (no wholesale reformatting) and Spoon is read-only; tool tags disentangled — `[SPOON]` only the 10 read tools, `[EDIT]` for `edit_line` (byte-exact line edit), `[REWRITE]` for the 14 structure/transform tools, `[PROJECT]` for the 10 lifecycle tools, `[TX]` for transactions. API-REFERENCE design philosophy extended accordingly.
+- Engine: `RewriteEngine.previewDirect(...)` runs an already-instantiated recipe; `listRecipes()`/`findRecipe(...)` expose the registry; `RewriteEdit` carries an optional `externalRecipe`; `EditPipeline` routes to `previewDirect` for external recipes. Driver API: `RewispDriver.transformProject(TransformRequest)`.
+
 ### 2026-11-30 — deep code review follow-up (BUGS N54–N114, report `docs/review/DR-deep-review-2026-11-30.md`)
 
 Fixed (each red-first with regression tests unless noted):

@@ -244,6 +244,12 @@ public class DefaultRewispDriver implements RewispDriver {
                 pipeline, entry, request));
     }
 
+    @Override
+    public EditResult transformProject(TransformRequest request) {
+        return editing(request.project(),
+                entry -> TransformProjectOperations.transform(editManager(), engine, pipeline, entry, request));
+    }
+
 
     @Override
     public SignatureResult rewriteSignature(SignatureRequest request) {

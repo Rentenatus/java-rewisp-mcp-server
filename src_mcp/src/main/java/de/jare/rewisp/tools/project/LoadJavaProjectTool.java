@@ -83,7 +83,7 @@ public class LoadJavaProjectTool implements McpTool {
     @Override
     public McpServerFeatures.SyncToolSpecification build() {
         McpSchema.Tool toolDef = McpSchema.Tool.builder("load_java_project")
-                .description("[SPOON] Loads a Java project for analysis. Accepts a Git URL, local path, file:// URI, or archive (.zip/.tar.gz).")
+                .description("[PROJECT] Loads a Java project for analysis. Accepts a Git URL, local path, file:// URI, or archive (.zip/.tar.gz).")
                 .inputSchema(Map.of(
                         "type", "object",
                         "properties", Map.of(

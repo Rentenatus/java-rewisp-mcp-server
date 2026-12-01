@@ -7,6 +7,7 @@ package de.jare.rewisp.api;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Java interface to the rewisp backend: everything the MCP tools can do can be called here without
@@ -106,6 +107,20 @@ public interface RewispDriver {
      *                         {@code OVERLOADED_METHOD}, {@code NO_BODY}, {@code UNRESOLVED_TYPES}, ...
      */
     EditResult replaceMethodBody(ReplaceBodyRequest request);
+
+    /**
+     * Runs a recipe project-wide ({@code transform_project}): either a registered
+     * {@code recipeId} with {@code parameters}, or an external declarative OpenRewrite YAML
+     * ({@code recipeYaml} inline or {@code recipeFile}). External recipes are resolved against
+     * the server classpath only. With {@code dryRun} (default) nothing is written; the preview
+     * diff is returned. {@code scopeFiles} optionally limits the run to specific files
+     * (relative to the project); empty = whole project.
+     *
+     * @throws RewispException {@code INVALID_PARAMS} (unknown recipe/parameter, invalid YAML),
+     *                         {@code SECURITY_ERROR} (recipeFile outside the allowed roots),
+     *                         {@code NO_CHANGES}, {@code EDIT_BREAKS_COMPILATION}, ...
+     */
+    EditResult transformProject(TransformRequest request);
 
 
     /**
@@ -461,6 +476,21 @@ public interface RewispDriver {
             int modulesLoaded, List<String> importsAdded) {
         public int changedFiles() {
             return preview.changedFiles().size();
+        }
+    }
+
+    /**
+     * Parameters of {@link #transformProject}: either {@code recipeId} + {@code parameters}, or an
+     * external YAML recipe ({@code recipeYaml} inline, or {@code recipeFile} — allowed only inside
+     * the project directory or under {@code ~/.rewisp/recipes}). {@code recipeName} selects one
+     * recipe when the YAML defines several. {@code dryRun} defaults to {@code true} at the tool level.
+     */
+    record TransformRequest(String project, String recipeId, Map<String, String> parameters,
+            String recipeYaml, String recipeFile, String recipeName, boolean dryRun,
+            List<String> scopeFiles) {
+        public TransformRequest {
+            parameters = parameters == null ? Map.of() : Map.copyOf(parameters);
+            scopeFiles = scopeFiles == null ? List.of() : List.copyOf(scopeFiles);
         }
     }
 

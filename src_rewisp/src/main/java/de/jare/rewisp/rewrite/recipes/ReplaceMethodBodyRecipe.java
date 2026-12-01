@@ -36,6 +36,12 @@ public class ReplaceMethodBodyRecipe extends Recipe {
     private String newBody;
     /** Comma-separated FQN import list (resolved by the Spoon pre-analysis). */
     private String imports;
+    /**
+     * Optional OpenRewrite MethodMatcher pattern (e.g. "com.foo.Bar#write(..)" or "#compute()").
+     * When set, it replaces the className/methodName/signature matching: one recipe hits N
+     * matching methods project-wide (used by transform_project).
+     */
+    private String pattern;
 
     /** No-arg constructor for reflective instantiation by the RewriteEngine. */
     public ReplaceMethodBodyRecipe() {
@@ -63,6 +69,7 @@ public class ReplaceMethodBodyRecipe extends Recipe {
     public void setSignature(String signature) { this.signature = signature; }
     public void setNewBody(String newBody) { this.newBody = newBody; }
     public void setImports(String imports) { this.imports = imports; }
+    public void setPattern(String pattern) { this.pattern = pattern; }
 
     // ========== Getter ==========
 
@@ -71,6 +78,7 @@ public class ReplaceMethodBodyRecipe extends Recipe {
     public String getSignature() { return signature; }
     public String getNewBody() { return newBody; }
     public String getImports() { return imports; }
+    public String getPattern() { return pattern; }
 
     @Override
     public String getDisplayName() {
@@ -89,16 +97,23 @@ public class ReplaceMethodBodyRecipe extends Recipe {
             @Override
             public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
                 J.MethodDeclaration m = super.visitMethodDeclaration(method, ctx);
-                if (methodName == null || !methodName.equals(m.getSimpleName())) {
-                    return m;
-                }
                 J.ClassDeclaration enclosing = RecipeSupport.enclosingClass(getCursor());
-                if (enclosing == null || !matchesClass(enclosing)) {
-                    return m;
-                }
-                List<String> sigParams = splitSignature();
-                if (!sigParams.isEmpty() && !signatureMatches(m, sigParams)) {
-                    return m;
+                if (pattern != null && !pattern.isBlank()) {
+                    // Pattern-Modus (transform_project): MethodMatcher decides, N targets per run
+                    if (enclosing == null || !RecipeSupport.matchesPattern(m, enclosing, pattern)) {
+                        return m;
+                    }
+                } else {
+                    if (methodName == null || !methodName.equals(m.getSimpleName())) {
+                        return m;
+                    }
+                    if (enclosing == null || !matchesClass(enclosing)) {
+                        return m;
+                    }
+                    List<String> sigParams = splitSignature();
+                    if (!sigParams.isEmpty() && !signatureMatches(m, sigParams)) {
+                        return m;
+                    }
                 }
                 if (m.getBody() == null) {
                     return m; // abstrakt/interface — Tool validiert das vorab

@@ -55,7 +55,7 @@ public class ReloadJavaProjectTool extends BaseProjectTool {
     @Override protected boolean requiresProjectLock() { return true; }
     @Override protected String toolName() { return "reload_java_project"; }
     @Override protected String toolDescription() {
-        return "[SPOON] Reloads previously loaded Java project(s) from their original source, replacing "
+        return "[PROJECT] Reloads previously loaded Java project(s) from their original source, replacing "
             + "the in-memory model with a fresh parse. Use when check_project_dirty or a scoped "
             + "dirty warning indicates stale source files, or when a tool warns about expired projects. "
             + "Parameters: name (project to reload, required unless expired=true), expired (if true, "

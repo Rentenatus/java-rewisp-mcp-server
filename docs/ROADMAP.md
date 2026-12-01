@@ -66,7 +66,7 @@ The tools `find_unused_code`, `find_unreachable_code`, `find_deprecated_usages` 
 
 | Metric | Today | Goal |
 |--------|-------|------|
-| Registered tools | 38 | 38 ✅ |
+| Registered tools | 40 | 40 ✅ |
 | `@Test` methods (statically counted 2026-11-30) | 889 | 650+ ✅ reached (every bug fix with regression test) |
 | Open bugs (high priority) | 0 (see BUGS.md) | 0 ✅ |
 | Dead-code findings | 0 (phase 6 + AP-9.8 verified) | 0 ✅ |

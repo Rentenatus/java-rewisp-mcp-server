@@ -101,14 +101,20 @@ public final class EditPipeline {
                     "Could not refresh project snapshot before edit: " + refreshError, edit.errorContext());
         }
 
-        var request = new RewriteRequest(projectName, edit.recipeId(), edit.params(), edit.targetFiles(),
-                state.snapshot().id());
         // BuildContext laden (null-Fallback: RAW-Projekte ohne Build laufen weiter)
         BuildContext buildContext = buildContextOrNull(projectName);
 
         RewriteResult preview;
         try {
-            preview = engine.preview(state.snapshot(), buildContext, request);
+            if (edit.externalRecipe() != null) {
+                // Externes (z. B. per YAML uebergebenes) Recipe direkt ausfuehren
+                preview = engine.previewDirect(state.snapshot(), buildContext, edit.externalRecipe(),
+                        edit.targetFiles(), state.snapshot().id());
+            } else {
+                var request = new RewriteRequest(projectName, edit.recipeId(), edit.params(), edit.targetFiles(),
+                        state.snapshot().id());
+                preview = engine.preview(state.snapshot(), buildContext, request);
+            }
         } catch (RewriteException e) {
             Map<String, Object> context = new LinkedHashMap<>(edit.errorContext());
             context.put("errorCode", e.code());

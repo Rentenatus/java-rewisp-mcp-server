@@ -62,7 +62,7 @@ public class ProjectMetadataTool extends BaseProjectTool {
 /**
  * Returns the description of this tool.
  */
-    @Override protected String toolDescription() { return "[SPOON] Retrieves metadata about a loaded Java project."; }
+    @Override protected String toolDescription() { return "[PROJECT] Retrieves metadata about a loaded Java project."; }
 /**
  * Returns the input schema properties for this tool.
  */

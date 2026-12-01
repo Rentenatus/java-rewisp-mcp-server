@@ -62,7 +62,7 @@ public class UnloadJavaProjectTool extends BaseProjectTool {
 /**
  * Returns the description of this tool.
  */
-    @Override protected String toolDescription() { return "[SPOON] Removes a loaded Java project from memory."; }
+    @Override protected String toolDescription() { return "[PROJECT] Removes a loaded Java project from memory."; }
 /**
  * Returns the input schema properties for this tool.
  */

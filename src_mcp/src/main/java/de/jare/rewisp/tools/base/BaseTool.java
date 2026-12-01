@@ -218,6 +218,22 @@ public abstract class BaseTool implements McpTool {
         return a == null ? Map.of() : a;
     }
 
+    /** Extracts a string→string map argument (values stringified); empty when absent. */
+    protected static Map<String, String> stringMapArg(CallToolRequest request, String key) {
+        Object val = args(request).get(key);
+        if (val == null) return Map.of();
+        if (!(val instanceof Map<?, ?> map)) {
+            throw new IllegalArgumentException(
+                    "Argument '" + key + "' must be an object, got: " + val.getClass().getSimpleName());
+        }
+        Map<String, String> result = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> e : map.entrySet()) {
+            result.put(String.valueOf(e.getKey()),
+                    e.getValue() == null ? null : String.valueOf(e.getValue()));
+        }
+        return result;
+    }
+
     protected static String arg(CallToolRequest request, String key) {
         Object val = args(request).get(key);
         return val == null ? null : val.toString(); // tolerant: auch Zahlen und Booleans als Text

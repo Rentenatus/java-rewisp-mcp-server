@@ -1,8 +1,8 @@
 # API reference — rewisp
 
 **Version:** 1.1.3
-**Last updated:** 2026-11-23 (tool inventory 38 checked against `JavaMcpServer.start()`, unchanged; previously checked against the code on 2026-10-25, deviations at the end)
-**Tools:** 38 MCP tools
+**Last updated:** 2026-11-30 (tool inventory 40 checked against `JavaMcpServer.start()`; previously 38 on 2026-11-23, deviations at the end)
+**Tools:** 40 MCP tools
 
 ---
 
@@ -19,7 +19,19 @@ of an AI agent working with the server:
   every edit tool replaces it.
 
 - **Spoon only reads.** Analysis is strictly read-only; edits are
-  exclusively OpenRewrite.
+  exclusively OpenRewrite. OpenRewrite prints losslessly: unchanged code
+  keeps its exact bytes — files are never re-formatted wholesale
+  (`edit_line` is a line-based text edit, byte-exact except the edited line).
+  The server also sends this as `instructions` at initialize, and tool
+  descriptions are tagged `[SPOON]` (reads), `[EDIT]` (line edit),
+  `[REWRITE]` (structure edits), `[PROJECT]` (lifecycle), `[TX]` (transactions).
+
+- **Point edits vs. bulk transforms.** The REWRITE tools edit single target
+  elements. For mechanical refactorings across many methods/classes use
+  `transform_project` (one recipe over the whole project, optional `pattern`
+  in OpenRewrite MethodMatcher syntax to hit N targets, external declarative
+  `rewrite.yml` via `recipeYaml`/`recipeFile`, `dryRun` defaults to true);
+  `list_recipes` shows the registered recipe catalog.
 
 - **Few, powerful tools.** Any individual question that
   `inspect_class`/`search_source`/`find_references` already
@@ -60,14 +72,17 @@ of an AI agent working with the server:
 | `find_implementations` | implementations of an interface |
 | `get_type_hierarchy` | inheritance hierarchy of a class |
 
-## REWRITE edits (13 tools)
+## REWRITE edits (15 tools)
 
 All edit tools except `add_package` accept `dryRun` (optional, boolean): preview only,
-nothing is written.
+nothing is written. `transform_project` defaults to `dryRun=true` (bulk edits: review first).
+
+`edit_line` is the line-based text edit (`[EDIT]`); all other edit tools are OpenRewrite
+structure edits (`[REWRITE]`, lossless printing — no reformatting of untouched code).
 
 | Tool | Description |
 |------|-------------|
-| `edit_line` | replace a single line (expects fingerprint) |
+| `edit_line` | replace a single line (expects fingerprint); byte-exact except that line |
 | `rename_symbol` | rename class/method/field; optionally all callers |
 | `replace_method_body` | replace the method body |
 | `add_method` | add a method to a class |
@@ -80,6 +95,8 @@ nothing is written.
 | `add_package` | create a package directory (optional package-info.java); **no** `dryRun` |
 | `add_class` | create a new class/interface/enum |
 | `move_class` | move a class to another package (imports updated) |
+| `list_recipes` | list all enabled OpenRewrite recipes (id, description, risk, allowedParameters); read-only |
+| `transform_project` | run one recipe project-wide (recipeId + parameters, or external recipeYaml/recipeFile); optional `pattern` (MethodMatcher syntax) hits N targets; optional `scopeFiles`; dryRun defaults to true |
 
 ## Transactions (5 tools)
 
@@ -99,9 +116,9 @@ nothing is written.
 |----------|-------|
 | Project lifecycle | 10 |
 | SPOON analysis (read-only) | 10 |
-| REWRITE edits | 13 |
+| REWRITE edits | 15 |
 | Transactions | 5 |
-| **Total** | **38** |
+| **Total** | **40** |
 
 Compared to 53 tools in `feature/rewrite`: removed were the
 plan-based apply path (4 tools + PlanStore/CommitService/RewriteTransactionManager/

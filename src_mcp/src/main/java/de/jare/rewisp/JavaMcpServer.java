@@ -63,6 +63,8 @@ import de.jare.rewisp.tools.read.InspectFieldTool;
 import de.jare.rewisp.tools.read.InspectMethodTool;
 import de.jare.rewisp.tools.read.ListClassesTool;
 import de.jare.rewisp.tools.read.SearchSourceTool;
+import de.jare.rewisp.tools.rewrite.ListRecipesTool;
+import de.jare.rewisp.tools.rewrite.TransformProjectTool;
 import de.jare.rewisp.tools.txn.TransactionTools;
 
 import io.modelcontextprotocol.server.transport.StdioServerTransportProvider;
@@ -89,6 +91,22 @@ import org.yaml.snakeyaml.Yaml;
  * @author Janusch Rentenatus
  */
 public class JavaMcpServer {
+
+    /**
+     * Server instructions sent to the agent at initialize. Central clarification: edits are applied
+     * exclusively via OpenRewrite with lossless printing (unchanged code keeps its exact bytes —
+     * files are never re-formatted); Spoon is used read-only for analysis only. For bulk mechanical
+     * refactorings use transform_project (one recipe, N targets via 'pattern', dryRun by default).
+     */
+    static final String SERVER_INSTRUCTIONS =
+            "rewisp edits Java code exclusively via OpenRewrite with lossless printing: unchanged code "
+            + "keeps its exact formatting — files are never re-formatted wholesale. Spoon is used "
+            + "read-only for analysis (inspect_*, search_source, find_*), never for writing. "
+            + "edit_line is a line-based text edit (byte-exact except the edited line). "
+            + "Single structural edits: the REWRITE tools (add_method, replace_method_body, rename_symbol, ...). "
+            + "Bulk mechanical refactorings across many methods/classes: transform_project with a recipe "
+            + "(see list_recipes) or an external declarative rewrite.yml, optionally with a 'pattern' "
+            + "(OpenRewrite MethodMatcher syntax) so one recipe hits N targets — dryRun defaults to true.";
 
     private final ProjectManager projectManager = new ProjectManager();
     private final de.jare.rewisp.edit.EditManager editManager = new de.jare.rewisp.edit.EditManager();
@@ -304,6 +322,9 @@ public class JavaMcpServer {
                 new AddPackageTool(projectManager, editManager).build(),
                 new AddClassTool(projectManager, editManager, rewriteEngine).build(),
                 new MoveClassTool(projectManager, editManager, rewriteEngine).build(),
+                // --- REWRITE-Transformationen (projekt-weit) ---
+                new ListRecipesTool(projectManager, rewriteEngine).build(),
+                new TransformProjectTool(projectManager, editManager, rewriteEngine).build(),
                 // --- Transaktionen ---
                 new TransactionTools.Begin(projectManager, editManager).build(),
                 new TransactionTools.Commit(projectManager, editManager).build(),
@@ -321,6 +342,7 @@ public class JavaMcpServer {
 
         var server = McpServer.sync(transportProvider)
                 .serverInfo("rewisp", serverVersion)
+                .instructions(SERVER_INSTRUCTIONS)
                 .capabilities(McpSchema.ServerCapabilities.builder()
                         .tools(true)
                         .build())

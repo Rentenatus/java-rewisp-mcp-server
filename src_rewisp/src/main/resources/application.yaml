@@ -74,6 +74,7 @@ rewrite:
         - scope
         - signature
         - hard
+        - pattern
     - id: rename-symbol
       displayName: Rename Symbol
       description: Renames a class, method, or field including call sites
@@ -157,6 +158,7 @@ rewrite:
         - signature
         - newBody
         - imports
+        - pattern
 
 project:
   # Minuten nach Ablauf, bis das Spoon-Modell eines abgelaufenen Projekts freigegeben wird

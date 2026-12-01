@@ -59,7 +59,7 @@ public class RebootSpoonTool extends BaseProjectTool {
     @Override protected boolean requiresProjectLock() { return true; }
     @Override protected String toolName() { return "reboot_spoon"; }
     @Override protected String toolDescription() {
-        return "[SPOON] Discard ALL loaded projects and reset edit-manager state (transactions, "
+        return "[PROJECT] Discard ALL loaded projects and reset edit-manager state (transactions, "
                 + "backups, edit log) to recover from "
                 + "parse errors or a corrupted model — without restarting the JVM. "
                 + "After reboot, no projects are loaded; call load_java_project to re-load. "

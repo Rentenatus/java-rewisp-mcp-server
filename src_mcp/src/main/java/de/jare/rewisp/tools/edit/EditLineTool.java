@@ -59,9 +59,11 @@ public class EditLineTool extends BaseEditTool {
 
     @Override protected String toolName() { return "edit_line"; }
     @Override protected String toolDescription() {
-        return "[SPOON] Replace a single line in a source file. CR characters are stripped from both "
+        return "[EDIT] Replace a single line in a source file. Line-based text edit: the rest of the "
+                + "file stays byte-identical (no reformatting). CR characters are stripped from both "
                 + "the file content and newContent before matching, so the edit works regardless "
-                + "of CRLF or LF. The written line adopts the file's existing line ending.";
+                + "of CRLF or LF. The written line adopts the file's existing line ending. "
+                + "For structural edits use the [REWRITE] tools (OpenRewrite, lossless printing).";
     }
     @Override protected Map<String, Object> toolProperties() {
         return Map.of(

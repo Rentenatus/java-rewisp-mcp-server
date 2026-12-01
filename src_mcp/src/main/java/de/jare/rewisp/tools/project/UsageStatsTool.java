@@ -36,7 +36,7 @@ public class UsageStatsTool extends BaseProjectTool {
     @Override protected String toolName() { return "get_usage_stats"; }
 
     @Override protected String toolDescription() {
-        return "[SPOON] Usage statistics since server start: per tool the calls, errors, run time and a rough token "
+        return "[PROJECT] Usage statistics since server start: per tool the calls, errors, run time and a rough token "
                 + "estimate (about 4 characters per token), plus the number of loaded projects and source files and "
                 + "the effective timeouts (project lifetime, eviction grace, build resolution).";
     }

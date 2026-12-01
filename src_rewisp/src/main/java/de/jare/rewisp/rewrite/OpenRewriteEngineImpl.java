@@ -15,6 +15,7 @@ import de.jare.rewisp.model.ErrorType;
 import de.jare.rewisp.snapshot.ProjectSnapshot;
 import de.jare.rewisp.snapshot.FileSnapshot;
 import de.jare.rewisp.snapshot.ContentHasher;
+import de.jare.rewisp.snapshot.SnapshotId;
 
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.InMemoryExecutionContext;
@@ -71,16 +72,55 @@ public final class OpenRewriteEngineImpl implements RewriteEngine {
                     "Recipe is disabled: " + request.recipeId());
         }
 
-        // 1b. Die Anfrage bezieht sich auf einen bestimmten Snapshot: ein anderer Stand wuerde Edits
-        //     auf veralteten Inhalten berechnen
-        if (request.expectedSnapshot() != null && !request.expectedSnapshot().equals(snapshot.id())) {
-            throw new RewriteException("SNAPSHOT_MISMATCH",
-                    "Request was prepared for snapshot " + request.expectedSnapshot()
-                            + " but the engine received " + snapshot.id());
-        }
-
         // 2. Recipe instanziieren
         Recipe recipe = instantiateRecipe(def, request.parameters());
+
+        return runRecipe(recipe, snapshot, buildContext, request.scope(), request.expectedSnapshot());
+    }
+
+    @Override
+    public RewriteResult previewDirect(
+            ProjectSnapshot snapshot,
+            BuildContext buildContext,
+            Recipe recipe,
+            Set<Path> scope,
+            SnapshotId expectedSnapshot
+    ) throws RewriteException {
+        long start = de.jare.rewisp.observability.Phases.start();
+        try {
+            return runRecipe(recipe, snapshot, buildContext, scope, expectedSnapshot);
+        } finally {
+            de.jare.rewisp.observability.Phases.end("rewrite-preview", start);
+        }
+    }
+
+    @Override
+    public List<RecipeDefinition> listRecipes() {
+        return recipeRegistry.listEnabled();
+    }
+
+    @Override
+    public java.util.Optional<RecipeDefinition> findRecipe(String recipeId) {
+        return recipeRegistry.find(recipeId);
+    }
+
+    /**
+     * Runs an already-instantiated recipe over the (scoped) snapshot. Empty {@code scope} = all files.
+     */
+    private RewriteResult runRecipe(
+            Recipe recipe,
+            ProjectSnapshot snapshot,
+            BuildContext buildContext,
+            Set<Path> scope,
+            SnapshotId expectedSnapshot
+    ) throws RewriteException {
+        // 1b. Die Anfrage bezieht sich auf einen bestimmten Snapshot: ein anderer Stand wuerde Edits
+        //     auf veralteten Inhalten berechnen
+        if (expectedSnapshot != null && !expectedSnapshot.equals(snapshot.id())) {
+            throw new RewriteException("SNAPSHOT_MISMATCH",
+                    "Request was prepared for snapshot " + expectedSnapshot
+                            + " but the engine received " + snapshot.id());
+        }
 
         // 3. OpenRewrite ExecutionContext erstellen
         ExecutionContext ctx = new InMemoryExecutionContext();
@@ -107,7 +147,7 @@ public final class OpenRewriteEngineImpl implements RewriteEngine {
         List<org.openrewrite.Parser.Input> inputs = new ArrayList<>();
 
         for (Map.Entry<Path, FileSnapshot> entry : snapshot.files().entrySet()) {
-            if (isInScope(entry.getKey(), request.scope())) {
+            if (isInScope(entry.getKey(), scope)) {
                 // Parser.Input erzwingt den echten SourcePath (relativer Snapshot-Pfad).
                 // parse(content, relativePath) hätte den Pfad als zweite Quelle interpretiert
                 // und den SourcePath stattdessen vom Primärklassennamen abgeleitet.

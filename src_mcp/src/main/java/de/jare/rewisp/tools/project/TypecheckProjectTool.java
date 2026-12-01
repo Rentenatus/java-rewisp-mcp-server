@@ -32,7 +32,7 @@ public class TypecheckProjectTool extends BaseProjectTool {
     @Override protected String toolName() { return "typecheck_project"; }
 
     @Override protected String toolDescription() {
-        return "[SPOON] Typechecks the effective Rewrite state of a project against its build classpath "
+        return "[PROJECT] Typechecks the effective Rewrite state of a project against its build classpath "
                 + "(full Spoon build — the same check the edit tools run before writing). Read tools only "
                 + "parse the AST; this tool reports real compile errors (file, line, symbol). "
                 + "On RAW projects without a classpath only a parse-level check is possible (typechecked=false). Read-only.";

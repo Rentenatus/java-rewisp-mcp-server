@@ -60,7 +60,7 @@ public class CheckProjectDirtyTool extends BaseProjectTool {
 
     @Override
     protected String toolDescription() {
-        return "[SPOON] Scans the project sources and compares them with the state the server last synced to. "
+        return "[PROJECT] Scans the project sources and compares them with the state the server last synced to. "
             + "Reports external changes (changed, deleted, new files), files edited through this server since load "
             + "(not an error), and changed build files (pom.xml, Gradle files, parent POM). "
             + "This is the central status tool - use it to check if a reload is needed.";

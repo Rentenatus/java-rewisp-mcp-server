@@ -38,6 +38,12 @@ public class RemoveMemberRecipe extends Recipe {
     private String signature;
     /** "true"/"false" — informational only; the safe-mode check happens in the tool. */
     private String hard;
+    /**
+     * Optional OpenRewrite MethodMatcher pattern (e.g. "#obsolete(..)"). When set (scope=method),
+     * it replaces the className/memberName/signature matching: one recipe removes N matching
+     * methods project-wide (used by transform_project).
+     */
+    private String pattern;
 
     /** No-arg constructor for reflective instantiation by the RewriteEngine. */
     public RemoveMemberRecipe() {
@@ -67,6 +73,7 @@ public class RemoveMemberRecipe extends Recipe {
     public void setScope(String scope) { this.scope = scope; }
     public void setSignature(String signature) { this.signature = signature; }
     public void setHard(String hard) { this.hard = hard; }
+    public void setPattern(String pattern) { this.pattern = pattern; }
 
     // ========== Getter ==========
 
@@ -74,6 +81,7 @@ public class RemoveMemberRecipe extends Recipe {
     public String getMemberName() { return memberName; }
     public String getScope() { return scope; }
     public String getSignature() { return signature; }
+    public String getPattern() { return pattern; }
     public boolean isHard() { return "true".equalsIgnoreCase(hard); }
 
     @Override
@@ -96,9 +104,11 @@ public class RemoveMemberRecipe extends Recipe {
             public J.Block visitBlock(J.Block block, ExecutionContext ctx) {
                 J.Block b = super.visitBlock(block, ctx);
 
-                // Nur der direkte Class-Body der Zielklasse.
+                // Nur der direkte Class-Body der Zielklasse. Im Pattern-Modus entscheidet der
+                // MethodMatcher ( ggf. mit Deklarationstyp im Pattern), nicht className.
                 J.ClassDeclaration enclosing = RecipeSupport.enclosingClass(getCursor());
-                if (enclosing == null || !matchesClass(enclosing)) {
+                boolean patternMode = pattern != null && !pattern.isBlank();
+                if (enclosing == null || (!patternMode && !matchesClass(enclosing))) {
                     return b;
                 }
                 if (getCursor().getParentTreeCursor().getValue() != enclosing) {
@@ -119,12 +129,16 @@ public class RemoveMemberRecipe extends Recipe {
             private J.Block removeMethod(J.Block body) {
                 List<String> sigParams = splitSignature();
                 boolean signatureGiven = !sigParams.isEmpty();
+                boolean patternMode = pattern != null && !pattern.isBlank();
+                J.ClassDeclaration enclosing = RecipeSupport.enclosingClass(getCursor());
                 List<Statement> kept = new ArrayList<>();
                 boolean removed = false;
                 for (Statement stmt : body.getStatements()) {
                     if (!removed && stmt instanceof J.MethodDeclaration m
-                            && memberName != null && memberName.equals(m.getSimpleName())
-                            && (!signatureGiven || signatureMatches(m, sigParams))) {
+                            && (patternMode
+                                    ? RecipeSupport.matchesPattern(m, enclosing, pattern)
+                                    : memberName != null && memberName.equals(m.getSimpleName())
+                                            && (!signatureGiven || signatureMatches(m, sigParams)))) {
                         removed = true;
                         continue; // Statement entfernen
                     }

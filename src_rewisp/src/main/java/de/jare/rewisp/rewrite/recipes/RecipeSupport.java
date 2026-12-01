@@ -10,6 +10,7 @@ import java.util.Iterator;
 import java.util.List;
 
 import org.openrewrite.Cursor;
+import org.openrewrite.java.MethodMatcher;
 import org.openrewrite.java.tree.J;
 
 /**
@@ -21,6 +22,19 @@ import org.openrewrite.java.tree.J;
 public final class RecipeSupport {
 
     private RecipeSupport() {
+    }
+
+    /**
+     * Matches a method declaration against an OpenRewrite MethodMatcher pattern
+     * (e.g. {@code "com.foo.Bar#write(..)"} or {@code "#compute()"}). An invalid pattern throws
+     * IllegalArgumentException — the operations layer validates the {@code pattern} parameter
+     * early (INVALID_PARAMS), so a typo can never silently match nothing.
+     */
+    public static boolean matchesPattern(J.MethodDeclaration method, J.ClassDeclaration enclosing, String pattern) {
+        if (pattern == null || pattern.isBlank()) {
+            return false;
+        }
+        return new MethodMatcher(pattern).matches(method, enclosing);
     }
 
     /**

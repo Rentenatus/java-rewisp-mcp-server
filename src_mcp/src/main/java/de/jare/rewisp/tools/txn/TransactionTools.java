@@ -55,7 +55,7 @@ public class TransactionTools extends BaseEditTool {
         // This class handles multiple tools; registration uses separate instances
         return "transaction";
     }
-    @Override protected String toolDescription() { return "[SPOON] Transaction operations"; }
+    @Override protected String toolDescription() { return "[TX] Transaction operations"; }
     @Override protected Map<String, Object> toolProperties() { return Map.of(); }
     @Override protected List<String> toolRequired() { return List.of(); }
 
@@ -73,7 +73,7 @@ public class TransactionTools extends BaseEditTool {
         }
         @Override protected String toolName() { return "begin_transaction"; }
         @Override protected String toolDescription() {
-            return "[SPOON] Start a transaction. Subsequent edit calls accumulate in memory until commit.";
+            return "[TX] Start a transaction. Subsequent edit calls accumulate in memory until commit.";
         }
         @Override protected Map<String, Object> toolProperties() { return Map.of(); }
         @Override protected List<String> toolRequired() { return List.of(); }
@@ -90,7 +90,7 @@ public class TransactionTools extends BaseEditTool {
         }
         @Override protected String toolName() { return "commit_transaction"; }
         @Override protected String toolDescription() {
-            return "[SPOON] Write all accumulated changes to disk atomically. Either all succeed or none.";
+            return "[TX] Write all accumulated changes to disk atomically. Either all succeed or none.";
         }
         @Override protected Map<String, Object> toolProperties() { return Map.of(); }
         @Override protected List<String> toolRequired() { return List.of(); }
@@ -108,7 +108,7 @@ public class TransactionTools extends BaseEditTool {
         }
         @Override protected String toolName() { return "rollback_transaction"; }
         @Override protected String toolDescription() {
-            return "[SPOON] Discard all accumulated changes. Original fingerprints remain valid.";
+            return "[TX] Discard all accumulated changes. Original fingerprints remain valid.";
         }
         @Override protected Map<String, Object> toolProperties() { return Map.of(); }
         @Override protected List<String> toolRequired() { return List.of(); }
@@ -125,7 +125,7 @@ public class TransactionTools extends BaseEditTool {
         }
         @Override protected String toolName() { return "get_edit_summary"; }
         @Override protected String toolDescription() {
-            return "[SPOON] Returns a compact summary of everything changed since the project was loaded.";
+            return "[TX] Returns a compact summary of everything changed since the project was loaded.";
         }
         @Override protected Map<String, Object> toolProperties() { return Map.of(); }
         @Override protected List<String> toolRequired() { return List.of(); }
@@ -149,7 +149,7 @@ public class TransactionTools extends BaseEditTool {
         }
         @Override protected String toolName() { return "get_transaction_diff"; }
         @Override protected String toolDescription() {
-            return "[SPOON] Shows what the open transaction would change: a diff between the frozen state "
+            return "[TX] Shows what the open transaction would change: a diff between the frozen state "
                     + "(file content when the transaction first touched it) and the current transaction state. "
                     + "Nothing is written. Use statOnly=true for a per-file summary without line diffs.";
         }
