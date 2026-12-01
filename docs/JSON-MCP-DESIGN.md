@@ -1,6 +1,6 @@
 # Design: JSON editing in rewisp via jsonCasted_edit (JSON-MCP)
 
-**Status:** Entwurf (approved direction 2026-12-01, discussion) — not implemented yet
+**Status:** Entwurf (direction approved 2026-12-01); server package step 1+2 implemented in jsonCasted_edit `feature/json-mcp` (commits `62d40df`, `d382c18`, 225 tests green) — MCP tools in rewisp still pending
 **Related:** [`D:\git_jsonCasted`](file:///D:/git_jsonCasted) (casting core), [`D:\git_jsonCasted_edit`](file:///D:/git_jsonCasted_edit) (UI-agnostic editor core), this repo's module split `src_rewisp`/`src_mcp`
 **Goal:** one MCP server for Java **and** JSON: the JSON edit server lives in `jsonCasted_edit` (frontend-agnostic, MCP-free), the MCP interface stays in rewisp (`src_mcp`).
 
@@ -42,7 +42,7 @@ MCP-frei (kein `io.modelcontextprotocol`-Import — per Hygiene-Test erzwungen, 
 
 | Klasse | Aufgabe |
 |--------|---------|
-| `JsonEditServer` | Einstiegspunkt (wie `RewispDriver`): Session-Store (Name → Session), Root-Containment (`allowedRoots`, analog `workspace.allowedRoots`; Pfade außerhalb → `SecurityException`/Domain-Error), alle Operationen als Methoden mit Request/Response-Records |
+| `JsonEditServer` | ✅ **implementiert** (`62d40df` + `d382c18`): Session-Store, Root-Containment (SECURITY_ERROR), load (eager via `JsonTreeConverter.fromJsonString`), `loadWithModel` (Descriptor via `loadDescrAndConvertRessourceToEditTree`), tree + **Subtree** (`tree(session, nodeId)`), getNode/findByName, **search** (alle Hits mit id+path), setValue, undo/redo, diff vs Baseline, save, close, **validate** (`EditValidationRunner`, mit/ohne Descriptor) |
 | `JsonSession` | ein geladenes JSON-Dokument: `EditTree` + Original-Text (Fingerprint-Basis) + Undo/Redo-Stack (`TreeEditorAbstract`) + Stash/Clipboard |
 | `JsonEditDriver` (Interface) + `DefaultJsonEditDriver` | treibt `TreeEditorAbstract.executeCommand(EditCommand)`; wandelt Domain-Fehler in typisierte Exceptions (INVALID_PARAMS, NOT_FOUND, SECURITY_ERROR, WOULD_BREAK_JSON, …) |
 | Request/Response-Records | immutable, z. B. `JsonLoadRequest(path)`, `JsonGetRequest(session, nodeId | path)`, `JsonSetValueRequest(session, nodeId, value)`, `JsonAddNodeRequest(session, parentId, jsonText, index?)`, `JsonDeleteRequest`, `JsonMoveRequest`, `JsonRenameRequest`, `JsonCopyRequest/JsonPasteRequest` (Stash), `JsonUndoRequest/JsonRedoRequest`, `JsonDiffRequest` (vs. Disk), `JsonMergeRequest` (EditTreeMerger), `JsonSaveRequest` (byte-exakt via `EditTreeWriter`) |
