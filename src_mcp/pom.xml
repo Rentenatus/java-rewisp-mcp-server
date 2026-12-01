@@ -19,6 +19,11 @@
             <artifactId>rewisp-core</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <dependency>
+            <groupId>de.jare.jsoncasted</groupId>
+            <artifactId>jsoncasted-edit</artifactId>
+            <version>${jsoncasted.version}</version>
+        </dependency>
 
         <dependency>
             <groupId>io.modelcontextprotocol.sdk</groupId>

@@ -12,6 +12,20 @@ Conventions:
 
 ## Unreleased
 
+### 2026-12-01 — JSON editing in rewisp (json_* tools, 40 → 53) via jsonCasted_edit edit server
+
+- Backend (separate repo jsonCasted_edit, branch feature/json-mcp): new MCP-free package
+  `de.jare.jsoncasted.server` — `JsonEditDriver`/`JsonEditServer` with load (eager parse),
+  `loadWithModel` (descriptor), tree + subtree, get/findByName, content search (capped),
+  setValue, undo/redo, diff vs baseline, containment-checked save, validate; parse errors as
+  structured `PARSE_ERROR` (line/col); `Limits` (maxFileBytes/maxSessions/maxTreeLines/maxDepth/
+  maxSearchHits/maxDiagnostics, `jsoncasted.*` sysprops). Hygiene test: no MCP imports in server pkg.
+  231 tests green there; poms created for jsonCasted + jsonCasted_edit.
+- rewisp src_mcp: dependency `de.jare.jsoncasted:jsoncasted-edit`, 13 new `json_*` tools
+  (`tools/json/JsonTools`, registered in JavaMcpServer with the workspace allowedRoots as
+  containment roots). Tests: `JsonToolsTest` (6). Design: docs/JSON-MCP-DESIGN.md.
+- Note: EditTreeWriter normalizes formatting; byte-exact range splicing is stage 2.
+
 ### 2026-11-30 — transformer + recipe catalog + tooling clarity (discussion outcome: bulk refactors, external recipes, OpenRewrite-vs-Spoon signal)
 
 - **New tools (38 → 40):**

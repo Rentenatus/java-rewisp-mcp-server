@@ -50,7 +50,7 @@ One rule drives everything: **read with Spoon, write with OpenRewrite.**
    └────────────────────────────────────────────┘
 ```
 
-**Two modules.** `src_rewisp` (rewisp-core) is the backend — Spoon, OpenRewrite, snapshot, build resolution — with no MCP libraries on its classpath (enforced by the compiler and `SourceHygieneTest`). `src_mcp` (rewisp-mcp) is the thin MCP adapter: `JavaMcpServer` plus the 40 tool classes, packaged as the fat JAR. The backend can also be used directly from plain Java — no MCP, no stdio — via the `RewispDriver` interface (`de.jare.rewisp.api.RewispDriver`, e.g. `new DefaultRewispDriver(new ProjectManager())`); the MCP tools are just argument parsing and rendering around it. Details: [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md).
+**Two modules.** `src_rewisp` (rewisp-core) is the backend — Spoon, OpenRewrite, snapshot, build resolution — with no MCP libraries on its classpath (enforced by the compiler and `SourceHygieneTest`). `src_mcp` (rewisp-mcp) is the thin MCP adapter: `JavaMcpServer` plus the 53 tool classes, packaged as the fat JAR. The backend can also be used directly from plain Java — no MCP, no stdio — via the `RewispDriver` interface (`de.jare.rewisp.api.RewispDriver`, e.g. `new DefaultRewispDriver(new ProjectManager())`); the MCP tools are just argument parsing and rendering around it. Details: [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md).
 
 Key guarantees:
 
@@ -76,8 +76,9 @@ Key guarantees:
 | Lifecycle | 10 | `load_java_project`, `reload_java_project`, `unload_java_project`, `list_loaded_projects`, `project_metadata`, `project_refresh_build`, `check_project_dirty`, `reboot_spoon`, `get_usage_stats`, `typecheck_project` |
 | Read / analyze (Spoon) | 10 | `list_classes`, `inspect_class`, `inspect_method`, `inspect_field`, `get_file_content`, `get_element_position`, `find_references`, `find_implementations`, `get_type_hierarchy`, `search_source` |
 | Edit (OpenRewrite + line edit) | 15 | `add_method`, `add_field`, `add_class`, `rename_symbol`, `replace_method_body`, `rewrite_signature`, `move_class`, `add_annotation`, `edit_line`, `transform_project`, `list_recipes` |
+| JSON editing (jsonCasted) | 13 | `json_load`, `json_sessions`, `json_tree`, `json_get`, `json_find`, `json_search`, `json_set_value`, `json_undo`, `json_redo`, `json_diff`, `json_save`, `json_validate`, `json_close` |
 | Transactions | 5 | `begin_transaction`, `commit_transaction`, `rollback_transaction`, `get_edit_summary`, `get_transaction_diff` |
-| **Total** | **40** | |
+| **Total** | **53** | |
 
 Full tool documentation: [`docs/API-REFERENCE.md`](docs/API-REFERENCE.md) ·
 Architecture details: [`docs/ARCHITEKTUR.md`](docs/ARCHITEKTUR.md) ·

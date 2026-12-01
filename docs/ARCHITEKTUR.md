@@ -83,13 +83,14 @@ Note: a package `validation/` and the classes `RewriteTransactionManager`, `Plan
 
 ---
 
-## Tool inventory (40, registered by `JavaMcpServer.start()`)
+## Tool inventory (53, registered by `JavaMcpServer.start()`)
 
 | Category | Count | Base class | Tools |
 |----------|-------|------------|-------|
 | Project lifecycle | 10 | `BaseProjectTool` (8), `McpTool` (`load_java_project`) | `load_java_project`, `list_loaded_projects`, `unload_java_project`, `reload_java_project`, `project_metadata`, `project_refresh_build`, `check_project_dirty`, `typecheck_project`, `reboot_spoon`, `get_usage_stats` |
 | Analysis (SPOON) | 10 | `BaseReadTool` | `list_classes`, `inspect_class`, `inspect_method`, `inspect_field`, `get_file_content`, `get_element_position`, `search_source`, `find_references`, `find_implementations`, `get_type_hierarchy` |
 | Edits (REWRITE + EDIT) | 15 | `BaseEditTool` | `edit_line`, `rename_symbol`, `replace_method_body`, `add_method`, `add_field`, `remove_member`, `add_annotation`, `remove_annotation`, `edit_annotation`, `rewrite_signature`, `add_package`, `add_class`, `move_class`, `transform_project`, `list_recipes` |
+| JSON editing | 13 | `BaseTool` (`tools/json/JsonTools`) | `json_load`, `json_sessions`, `json_tree`, `json_get`, `json_find`, `json_search`, `json_set_value`, `json_undo`, `json_redo`, `json_diff`, `json_save`, `json_validate`, `json_close` (backend: `de.jare.jsoncasted.server.JsonEditServer` from jsonCasted_edit, MCP-free; see [JSON-MCP-DESIGN.md](JSON-MCP-DESIGN.md)) |
 | Transactions | 5 | `BaseEditTool` | `begin_transaction`, `commit_transaction`, `rollback_transaction`, `get_edit_summary`, `get_transaction_diff` |
 
 The previously present but never registered tools `find_unused_code`, `find_unreachable_code`, `find_deprecated_usages` were deleted (decision D1, see git history).
@@ -229,7 +230,7 @@ Since 2026-11-18 the project consists of two Maven modules under a parent POM:
 | Module | Contents | Dependencies |
 |--------|----------|--------------|
 | `src_rewisp` (`rewisp-core`) | backend: read with Spoon, write with OpenRewrite, snapshot, build resolution, transactions | Spoon, OpenRewrite, JGit, commons-compress, snakeyaml, slf4j-api; **no MCP SDK, no Jackson 3** |
-| `src_mcp` (`rewisp-mcp`) | `JavaMcpServer`, `tools/*` (40 tools), `ToolCallGuard`, `UsageStats`, fat JAR | `rewisp-core`, MCP SDK, Jackson 3, slf4j-simple |
+| `src_mcp` (`rewisp-mcp`) | `JavaMcpServer`, `tools/*` (53 tools), `ToolCallGuard`, `UsageStats`, fat JAR | `rewisp-core`, MCP SDK, Jackson 3, slf4j-simple |
 
 Rules:
 

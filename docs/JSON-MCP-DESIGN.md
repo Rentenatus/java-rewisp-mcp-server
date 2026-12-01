@@ -1,6 +1,6 @@
 # Design: JSON editing in rewisp via jsonCasted_edit (JSON-MCP)
 
-**Status:** Entwurf (direction approved 2026-12-01); server package step 1+2 implemented in jsonCasted_edit `feature/json-mcp` (commits `62d40df`, `d382c18`, 225 tests green) — MCP tools in rewisp still pending
+**Status:** server package + json_* tools implemented on feature branches (rewisp `feature/json-mcp`; jsonCasted_edit `feature/json-mcp`) — 231 + 6 tests green
 **Related:** [`D:\git_jsonCasted`](file:///D:/git_jsonCasted) (casting core), [`D:\git_jsonCasted_edit`](file:///D:/git_jsonCasted_edit) (UI-agnostic editor core), this repo's module split `src_rewisp`/`src_mcp`
 **Goal:** one MCP server for Java **and** JSON: the JSON edit server lives in `jsonCasted_edit` (frontend-agnostic, MCP-free), the MCP interface stays in rewisp (`src_mcp`).
 
