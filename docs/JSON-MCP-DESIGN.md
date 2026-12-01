@@ -53,9 +53,14 @@ MCP-frei (kein `io.modelcontextprotocol`-Import — per Hygiene-Test erzwungen, 
 
 `EditNode` trägt id + Byte-Range (`findNodeByIdAndRange`) — stabil über Edits hinweg, das JSON-Analogon zu rewisp-Fingerprints. MCP-Tools nehmen beides: `nodeId` (stabil) oder `path` (menschenlesbar). Konflikte (id außerhalb des Dokuments) → NOT_FOUND mit Hint auf `json_tree`.
 
-### 2.3 Byte-exakte Ausgabe
+### 2.3 Byte-exakte Ausgabe — KORREKTUR nach erstem Prototyp (2026-12-01)
 
-Schreiben **ausschließlich** über `EditTreeWriter.toJsonFile/toJsonString` — unveränderte Bereiche bleiben byte-identisch (das ist die Garantie, die string-verglichene JSON-Tests brauchen; Spoon-Printer-Verdacht war der Auslöser dieser Idee). rewisp-seitig: JSON-Dateien sind damit **byte-sicherer** als Java-Dateien (OpenRewrite ist lossless, nicht byte-garantiert).
+`EditTreeWriter` schreibt **normalisiertes wood JSON** (feste 4-Space-Einrückung, eigene Key-Quotes) —
+kein Range-Splicing gegen den Originaltext. Der erste Prototyp (`JsonEditServer` in jsonCasted_edit,
+221 Tests grün) nutzt daher: Baseline = Writer-Output beim Load/Save, `diff` vergleicht dagegen.
+**Byte-exaktes Splicing** (Originaltext + nur geänderte Node-Ranges ersetzen, via leftRange/rightRange)
+wird als eigener Writer in `de.jare.jsoncasted.server` in **Stufe 2** umgesetzt — erst dann gilt die
+Byte-Garantie für string-verglichene JSON-Dateien.
 
 ### 2.4 Sicherheit
 
