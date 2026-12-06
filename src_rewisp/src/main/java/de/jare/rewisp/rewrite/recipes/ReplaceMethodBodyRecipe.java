@@ -121,11 +121,25 @@ public class ReplaceMethodBodyRecipe extends Recipe {
                 // das Anonymous-Class-Pendant matcht gegen J.NewClass bzw. Outer$N
                 J.NewClass anonymous = enclosing == null ? RecipeSupport.enclosingAnonymousClass(getCursor()) : null;
                 if (pattern != null && !pattern.isBlank()) {
-                    // Pattern-Modus (transform_project): MethodMatcher decides, N targets per run
-                    boolean match = enclosing != null
-                            ? RecipeSupport.matchesPattern(m, enclosing, pattern)
-                            : anonymous != null && RecipeSupport.matchesPattern(m, anonymous, pattern);
-                    if (!match) {
+                    // Pattern-Modus (transform_project): MethodMatcher decides, N targets per run.
+                    // Ist className gesetzt, schränkt er den Pattern ein — sonst trifft ein
+                    // Wildcard-Pattern wie "*#getX(..)" gleichnamige Methoden in ALLEN Klassen.
+                    if (enclosing != null) {
+                        if (className != null && !className.isBlank() && !matchesClass(enclosing)) {
+                            return m;
+                        }
+                        if (!RecipeSupport.matchesPattern(m, enclosing, pattern)) {
+                            return m;
+                        }
+                    } else if (anonymous != null) {
+                        if (className != null && !className.isBlank()
+                                && !RecipeSupport.matchesAnonymousClassName(className, getCursor())) {
+                            return m;
+                        }
+                        if (!RecipeSupport.matchesPattern(m, anonymous, pattern)) {
+                            return m;
+                        }
+                    } else {
                         return m;
                     }
                 } else {
@@ -158,6 +172,10 @@ public class ReplaceMethodBodyRecipe extends Recipe {
                     builder = builder.imports(fqn);
                 }
                 J.MethodDeclaration replaced = builder.build().apply(getCursor(), m.getCoordinates().replaceBody());
+                // Hardening: Der Body-Wechsel darf die Methodendeklaration niemals verlieren
+                if (replaced == null || !replaced.getSimpleName().equals(m.getSimpleName())) {
+                    return m;
+                }
                 return fixBodyCommentIndentation(replaced, bodyIndent(m));
             }
 

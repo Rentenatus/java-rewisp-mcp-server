@@ -105,10 +105,14 @@ public class RemoveMemberRecipe extends Recipe {
                 J.Block b = super.visitBlock(block, ctx);
 
                 // Nur der direkte Class-Body der Zielklasse. Im Pattern-Modus entscheidet der
-                // MethodMatcher ( ggf. mit Deklarationstyp im Pattern), nicht className.
+                // MethodMatcher — aber ein gesetztes className schränkt den Pattern ein, sonst
+                // trifft ein Wildcard-Pattern gleichnamige Member in ALLEN Klassen (Wrong-Class-Hit).
                 J.ClassDeclaration enclosing = RecipeSupport.enclosingClass(getCursor());
                 boolean patternMode = pattern != null && !pattern.isBlank();
                 if (enclosing == null || (!patternMode && !matchesClass(enclosing))) {
+                    return b;
+                }
+                if (patternMode && className != null && !className.isBlank() && !matchesClass(enclosing)) {
                     return b;
                 }
                 if (getCursor().getParentTreeCursor().getValue() != enclosing) {
