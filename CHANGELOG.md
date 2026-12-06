@@ -15,7 +15,7 @@ Conventions:
 ### 2026-12-06 — 2 weitere Live-Bugs aus docs/bugs/ behoben
 
 - **EDIT_BREAKS_COMPILATION-Validator kannte externe Source-Roots nicht (HIGH):** Der pre-write Validierungs-Launcher in `SpoonModelService.build()` bekam nur ignorierte Input-Dirs als echte Ressourcen; externe build-helper-Roots (z. B. `../git_ndimcol/src`) fehlten → jede Edit-Validierung auf wjj schlug fehl. `inputResourcesToAdd()` fügt jetzt alle nicht durch Snapshot-Dateien abgedeckten Input-Dirs hinzu (abgedeckte bleiben VirtualFiles, kein "already defined"). Fix `34af0e1`, Test `InputResourcesToAddTest` (2).
-- **ReplaceMethodBodyRecipe: `body` statt `newBody` leerte den Body silent (HIGH):** `ReplaceMethodRecipe.validate()` verlangt jetzt `newBody` (null → invalid, `body` ist kein Alias), und externe YAML-Rezepte werden nach dem Laden per `validateAll()` geprüft → `INVALID_PARAMS` statt geleertem Body. Fix `0aac504`, Test `TransformProjectToolTest` (20).
+- **ReplaceMethodBodyRecipe: `body` statt `newBody` leerte den Body silent (HIGH):** `ReplaceMethodBodyRecipe.validate()` verlangt jetzt `newBody` (null → invalid, `body` ist kein Alias), und externe YAML-Rezepte werden nach dem Laden per `validateAll()` geprüft → `INVALID_PARAMS` statt geleertem Body. Fix `0aac504`, Test `TransformProjectToolTest` (20).
 
 
 ### 2026-12-06 — 6 Live-Bugs aus docs/bugs/ behoben (alle mit Regression-Tests)
