@@ -1,0 +1,41 @@
+/*
+ * MIT License
+ *
+ * Copyright (c) 2026 Janusch Rentenatus
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+package de.jare.rewisp.model;
+
+/**
+ * Immutable fingerprint of a source file, based on OS-level metadata only
+ * (last-modified timestamp and file size). No file content is read.
+ *
+ * <p><b>Role (ADR-004, AP-8.5):</b> cheap write-safety lock. Fingerprints guard edits
+ * ({@code EditManager.writeFile}, {@code FingerprintValidator}, the upfront check in
+ * {@code BaseEditTool.writeAll}, commit re-check since AP-1.8/1.9) so an external change
+ * between buffering and commit is not overwritten. They are <i>not</i> used for dirty
+ * reporting: mtime+size can miss same-size changes within the timestamp resolution.
+ * Dirty detection/reporting uses content hashes instead — see
+ * {@link de.jare.rewisp.snapshot.ContentHasher} and {@link de.jare.rewisp.snapshot.DirtyChecker}.
+ *
+ * @author Janusch Rentenatus
+ */
+public record Fingerprint(long lastModified, long fileSize) {}
