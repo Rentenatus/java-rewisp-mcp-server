@@ -12,6 +12,12 @@ Conventions:
 
 ## Unreleased
 
+### 2026-12-06 — 2 weitere Live-Bugs aus docs/bugs/ behoben
+
+- **EDIT_BREAKS_COMPILATION-Validator kannte externe Source-Roots nicht (HIGH):** Der pre-write Validierungs-Launcher in `SpoonModelService.build()` bekam nur ignorierte Input-Dirs als echte Ressourcen; externe build-helper-Roots (z. B. `../git_ndimcol/src`) fehlten → jede Edit-Validierung auf wjj schlug fehl. `inputResourcesToAdd()` fügt jetzt alle nicht durch Snapshot-Dateien abgedeckten Input-Dirs hinzu (abgedeckte bleiben VirtualFiles, kein "already defined"). Fix `34af0e1`, Test `InputResourcesToAddTest` (2).
+- **ReplaceMethodBodyRecipe: `body` statt `newBody` leerte den Body silent (HIGH):** `ReplaceMethodRecipe.validate()` verlangt jetzt `newBody` (null → invalid, `body` ist kein Alias), und externe YAML-Rezepte werden nach dem Laden per `validateAll()` geprüft → `INVALID_PARAMS` statt geleertem Body. Fix `0aac504`, Test `TransformProjectToolTest` (20).
+
+
 ### 2026-12-06 — 6 Live-Bugs aus docs/bugs/ behoben (alle mit Regression-Tests)
 
 - **load-java-project ignoriert build-helper-Source-Roots (HIGH):** `ProjectBuildHelpers` parst jetzt pro Modul-pom ein custom `<sourceDirectory>` (ohne `<testSourceDirectory>`) und `build-helper-maven-plugin` `add-source`-Einträge (pro Execution, `${project.basedir}`/`${basedir}` aufgelöst) und hängt sie sowohl an `mavenSourceDirs` als auch als zusätzliche Input-Ressourcen an den `MavenLauncher`. wjj-Layout (`src` + `src_jh` + `../git_ndimcol/src`) lädt damit ohne PARSE_ERROR. Test: `MavenSourceDirsTest` (5).
@@ -394,3 +400,8 @@ left empty — new reports go there again, resolved ones are archived here.
 - `replace-method-body-loses-comment-formatting.md` (MEDIUM) → fixed `18aeabf`: comment prefixes re-indented to the body indentation after the JavaTemplate substitution (`fixBodyCommentIndentation`).
 - `remove-add-member-moves-declaration-drops-javadoc.md` (MEDIUM) → fixed `f5d0cc9` (+ regression fix `ea3a89b`): leading comments of a removed member transfer to the next statement; `add-field` got optional `index` parameter for positional insert.
 
+
+## Archive — resolved live bugs 2026-12-06 (2nd batch, reports from docs/bugs/)
+
+- `edit-validator-ignores-external-source-roots.md` (HIGH) → fixed `34af0e1`: validation launcher now gets all input dirs not covered by snapshot files (external build-helper roots) as real input resources.
+- `replace-method-body-param-is-newBody-not-body.md` (HIGH) → fixed `0aac504`: `ReplaceMethodBodyRecipe.validate()` requires `newBody`; external YAML recipes are `validateAll()`-checked → `INVALID_PARAMS` instead of a silently emptied body.
