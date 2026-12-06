@@ -29,6 +29,7 @@
         <spoon.version>11.3.0</spoon.version>
         <jgit.version>7.1.0.202411261347-r</jgit.version>
         <openrewrite.version>8.90.4</openrewrite.version>
+        <jsoncasted.version>0.1.0-SNAPSHOT</jsoncasted.version>
         <slf4j.version>2.0.17</slf4j.version>
     </properties>
 

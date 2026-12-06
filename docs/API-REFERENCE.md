@@ -98,6 +98,28 @@ structure edits (`[REWRITE]`, lossless printing — no reformatting of untouched
 | `list_recipes` | list all enabled OpenRewrite recipes (id, description, risk, allowedParameters); read-only |
 | `transform_project` | run one recipe project-wide (recipeId + parameters, or external recipeYaml/recipeFile); optional `pattern` (MethodMatcher syntax) hits N targets; optional `scopeFiles`; dryRun defaults to true |
 
+## JSON editing (13 tools)
+
+Backed by the MCP-free edit server of jsonCasted_edit (`de.jare.jsoncasted.server.JsonEditServer`).
+Edits are in-memory commands until `json_save`; `json_diff` previews pending changes. Parse errors
+are reported as `JSON_PARSE_ERROR` with line/column; containment (allowed roots) and resource limits
+(max file size, sessions, tree lines, depth, search hits) are enforced server-side.
+
+| Tool | Description |
+|------|-------------|
+| `json_load` | load a JSON file as a session; optional `descriptorFile` for model-based validation |
+| `json_sessions` | list open JSON sessions |
+| `json_tree` | render the node tree (ids + names); optional `nodeId` for a subtree |
+| `json_get` | node detail by edit id |
+| `json_find` | first node with the given member name |
+| `json_search` | content search over all nodes (name/value contains), capped hits |
+| `json_set_value` | set a node's scalar value (in-memory until `json_save`) |
+| `json_undo` / `json_redo` | undo/redo the last edit command |
+| `json_diff` | diff against the load/save baseline (writes nothing) |
+| `json_save` | write the session to its file (containment-checked) |
+| `json_validate` | validate against the model descriptor (core validators otherwise) |
+| `json_close` | close a session (unsaved changes are lost) |
+
 ## Transactions (5 tools)
 
 | Tool | Description |
@@ -117,8 +139,9 @@ structure edits (`[REWRITE]`, lossless printing — no reformatting of untouched
 | Project lifecycle | 10 |
 | SPOON analysis (read-only) | 10 |
 | REWRITE edits | 15 |
+| JSON editing | 13 |
 | Transactions | 5 |
-| **Total** | **40** |
+| **Total** | **53** |
 
 Compared to 53 tools in `feature/rewrite`: removed were the
 plan-based apply path (4 tools + PlanStore/CommitService/RewriteTransactionManager/

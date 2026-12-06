@@ -65,6 +65,7 @@ import de.jare.rewisp.tools.read.ListClassesTool;
 import de.jare.rewisp.tools.read.SearchSourceTool;
 import de.jare.rewisp.tools.rewrite.ListRecipesTool;
 import de.jare.rewisp.tools.rewrite.TransformProjectTool;
+import de.jare.rewisp.tools.json.JsonTools;
 import de.jare.rewisp.tools.txn.TransactionTools;
 
 import io.modelcontextprotocol.server.transport.StdioServerTransportProvider;
@@ -114,6 +115,9 @@ public class JavaMcpServer {
     private final de.jare.rewisp.rewrite.RecipeRegistry recipeRegistry = new de.jare.rewisp.rewrite.YamlRecipeRegistry();
     private final de.jare.rewisp.rewrite.RewriteEngine rewriteEngine = new de.jare.rewisp.rewrite.OpenRewriteEngineImpl(recipeRegistry);
 
+    /** JSON edit server (jsonCasted_edit, MCP-free backend) — sessions + containment + limits. */
+    private final de.jare.jsoncasted.server.JsonEditServer jsonEditServer;
+
     // Phase 8: Hardening und Observability
     private final de.jare.rewisp.snapshot.WorkspaceRegistry workspaceRegistry;
     private final de.jare.rewisp.snapshot.ChangeTracker changeTracker = new de.jare.rewisp.snapshot.ChangeTracker();
@@ -138,6 +142,8 @@ public class JavaMcpServer {
             }
         }
         this.workspaceRegistry = new de.jare.rewisp.snapshot.WorkspaceRegistry(allowedRoots);
+        this.jsonEditServer = new de.jare.jsoncasted.server.JsonEditServer(
+                allowedRoots.stream().map(java.nio.file.Path::of).toList());
         
         // DebounceMillis aus Konfiguration
         long debounceMillis = 200; // Default
@@ -325,6 +331,20 @@ public class JavaMcpServer {
                 // --- REWRITE-Transformationen (projekt-weit) ---
                 new ListRecipesTool(projectManager, rewriteEngine).build(),
                 new TransformProjectTool(projectManager, editManager, rewriteEngine).build(),
+                // --- JSON editing (jsonCasted_edit edit server) ---
+                new JsonTools.Load(projectManager, jsonEditServer).build(),
+                new JsonTools.Sessions(projectManager, jsonEditServer).build(),
+                new JsonTools.Tree(projectManager, jsonEditServer).build(),
+                new JsonTools.Get(projectManager, jsonEditServer).build(),
+                new JsonTools.Find(projectManager, jsonEditServer).build(),
+                new JsonTools.Search(projectManager, jsonEditServer).build(),
+                new JsonTools.SetValue(projectManager, jsonEditServer).build(),
+                new JsonTools.Undo(projectManager, jsonEditServer).build(),
+                new JsonTools.Redo(projectManager, jsonEditServer).build(),
+                new JsonTools.Diff(projectManager, jsonEditServer).build(),
+                new JsonTools.Save(projectManager, jsonEditServer).build(),
+                new JsonTools.Validate(projectManager, jsonEditServer).build(),
+                new JsonTools.Close(projectManager, jsonEditServer).build(),
                 // --- Transaktionen ---
                 new TransactionTools.Begin(projectManager, editManager).build(),
                 new TransactionTools.Commit(projectManager, editManager).build(),
