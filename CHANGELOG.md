@@ -21,7 +21,7 @@ Conventions:
 - **replace-method-body zerstört Kommentar-Einrückung (MEDIUM):** JavaTemplate strippt die Template-Einrückung, Kommentare landeten in Spalte 0. Nach dem Substitute werden die Kommentar-Präfixes jetzt auf die Body-Einrückung gesetzt (`ReplaceMethodBodyRecipe.fixBodyCommentIndentation`).
 - **remove+add-field verschiebt Deklaration ohne Javadoc (MEDIUM):** `RemoveMemberRecipe` transferiert führende Kommentare (Javadoc) des entfernten Members auf das nächste Statement; `AddFieldRecipe` hat neuen optionalen `index`-Parameter (0-basierte Member-Position) statt immer ans Klassenende anzuhängen.
 
-Tests: `MavenSourceDirsTest` 5/5, `TransformProjectToolTest` 19/19. Bug-Reports aus `docs/bugs/` archiviert (gelöscht).
+Tests: `MavenSourceDirsTest` 5/5, `TransformProjectToolTest` 19/19. Bug-Reports aus `docs/bugs/` sind im Archive-Abschnitt unten archiviert; der Ordner bleibt leer für neue Meldungen.
 
 
 ### 2026-12-01 — JSON editing in rewisp (json_* tools, 40 → 53) via jsonCasted_edit edit server
@@ -381,4 +381,16 @@ target class (incl. superclasses) are recognized as member accesses and skipped.
 Regression tests: `AutoImportResolverTest` n11_* (4 cases, red-first). Live-verified
 2026-11-29 (server 1.1.3): the former repro body (`new int[SIZE]`, `new Grid()`) now
 resolves without `UNRESOLVED_TYPES`.
+
+## Archive — resolved live bugs 2026-12-06 (6 reports from docs/bugs/, all fixed same day)
+
+Reports lived in `docs/bugs/` from `cee0e59` until resolved; the folder is intentionally
+left empty — new reports go there again, resolved ones are archived here.
+
+- `load-java-project-ignores-build-helper-source-roots.md` (HIGH) → fixed `e1a6cf8`: custom `<sourceDirectory>` + build-helper `add-source` roots parsed per module pom and added to `mavenSourceDirs` + `MavenLauncher` input resources. Test: `MavenSourceDirsTest` (5).
+- `yaml-stock-openrewrite-recipes-silently-noop.md` (HIGH) → fixed `42f7a3c`: unresolvable `recipeList`/`preconditions` names are extracted from the YAML and fail hard with `INVALID_PARAMS` (OpenRewrite silently dropped them; `org.openrewrite.java.ChangeLiteral` is only a visitor since OR 8.90.x). Test: `TransformProjectToolTest`.
+- `transform-project-zero-changes-without-diagnosis.md` (LOW) → fixed `42f7a3c`: NO_CHANGES now reports recipe name, recipeList size, parameters and scope extent.
+- `recipe-scope-param-is-mode-string-silent-no-match.md` (MEDIUM) → fixed `42f7a3c`: `scope` required hard for `remove-member`/`rename-symbol`, documented in `list_recipes` output.
+- `replace-method-body-loses-comment-formatting.md` (MEDIUM) → fixed `18aeabf`: comment prefixes re-indented to the body indentation after the JavaTemplate substitution (`fixBodyCommentIndentation`).
+- `remove-add-member-moves-declaration-drops-javadoc.md` (MEDIUM) → fixed `f5d0cc9` (+ regression fix `ea3a89b`): leading comments of a removed member transfer to the next statement; `add-field` got optional `index` parameter for positional insert.
 
