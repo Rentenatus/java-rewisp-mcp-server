@@ -202,13 +202,11 @@ public final class SpoonModelService {
         Launcher fresh = newLauncherLike(entry.launcher());
         Path root = PathUtils.canonical(entry.originalProjectDir());
         List<Path> inputs = state.spoonSourceDirs();
-        for (Path input : inputs) {
-            if (IgnoreRules.defaults().isIgnored(root, input)) {
-                fresh.addInputResource(input.toString()); // generierte Quellen: nicht im Snapshot
-            }
+        for (Path input : inputResourcesToAdd(root, inputs, contents.keySet())) {
+            fresh.addInputResource(input.toString());
         }
-        int count = 0;
         Path tmpDir = Path.of(System.getProperty("java.io.tmpdir"));
+        int count = 0;
         Set<String> tempBefore = SpoonTempFiles.snapshot(tmpDir);
         Set<String> sourceNames = new HashSet<>();
         for (var e : contents.entrySet()) {
@@ -335,6 +333,28 @@ public final class SpoonModelService {
         } catch (Exception e) {
             return 0;
         }
+    }
+
+    /**
+     * Input dirs that must be added to the validation launcher as real resources: ignored dirs
+     * (generated sources, not in the snapshot) and dirs that no snapshot file covers — e.g. external
+     * build-helper source roots outside the project root. Dirs already covered by snapshot files
+     * must NOT be added again, otherwise Spoon fails with "already defined".
+     */
+    static List<Path> inputResourcesToAdd(Path root, List<Path> inputs, Set<Path> snapshotFiles) {
+        List<Path> out = new ArrayList<>();
+        for (Path input : inputs) {
+            if (IgnoreRules.defaults().isIgnored(root, input)) {
+                out.add(input);
+                continue;
+            }
+            boolean covered = snapshotFiles.stream()
+                    .anyMatch(k -> root.resolve(k).normalize().startsWith(input));
+            if (!covered) {
+                out.add(input);
+            }
+        }
+        return out;
     }
 
     /** New launcher with the same settings (classpath, compliance, comments) as {@code old}. */
