@@ -153,9 +153,10 @@ public class RemoveMemberRecipe extends Recipe {
             /** Removes the field declaration; for multi-declarations only the variable. */
             private J.Block removeField(J.Block body) {
                 List<Statement> kept = new ArrayList<>();
+                boolean removed = false;
                 Statement removedStmt = null;
                 for (Statement stmt : body.getStatements()) {
-                    if (removedStmt == null && stmt instanceof J.VariableDeclarations vars) {
+                    if (!removed && stmt instanceof J.VariableDeclarations vars) {
                         List<J.VariableDeclarations.NamedVariable> keptVars = new ArrayList<>();
                         boolean dropVar = false;
                         for (J.VariableDeclarations.NamedVariable nv : vars.getVariables()) {
@@ -166,6 +167,7 @@ public class RemoveMemberRecipe extends Recipe {
                             keptVars.add(nv);
                         }
                         if (keptVars.size() < vars.getVariables().size()) {
+                            removed = true;
                             if (keptVars.isEmpty()) {
                                 removedStmt = stmt; // ganze Anweisung entfernen (Kommentare transferieren)
                                 continue;
@@ -177,7 +179,7 @@ public class RemoveMemberRecipe extends Recipe {
                     }
                     kept.add(stmt);
                 }
-                if (removedStmt == null) {
+                if (!removed) {
                     return body;
                 }
                 return body.withStatements(transferComments(removedStmt, kept));
@@ -188,7 +190,7 @@ public class RemoveMemberRecipe extends Recipe {
              * kept statement, so a remove+add sequence does not silently drop the documentation.
              */
             private static List<Statement> transferComments(Statement removed, List<Statement> kept) {
-                if (kept.isEmpty() || removed.getPrefix().getComments().isEmpty()) {
+                if (removed == null || kept.isEmpty() || removed.getPrefix().getComments().isEmpty()) {
                     return kept;
                 }
                 List<Statement> out = new ArrayList<>(kept);
