@@ -10,9 +10,12 @@ import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.JavaTemplate;
+import org.openrewrite.java.tree.Comment;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.Space;
 import org.openrewrite.java.tree.Statement;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -125,17 +128,84 @@ public class ReplaceMethodBodyRecipe extends Recipe {
                     maybeAddImport(fqn, false);
                 }
 
-                JavaTemplate.Builder builder = JavaTemplate.builder(normalizedBody());
+                JavaTemplate.Builder builder = JavaTemplate.builder(normalizedBody(m));
                 for (String fqn : splitImports()) {
                     builder = builder.imports(fqn);
                 }
-                return builder.build().apply(getCursor(), m.getCoordinates().replaceBody());
+                J.MethodDeclaration replaced = builder.build().apply(getCursor(), m.getCoordinates().replaceBody());
+                return fixBodyCommentIndentation(replaced, bodyIndent(m));
+            }
+
+            /**
+             * JavaTemplate strippt die Einrückung des Template-Strings; Kommentar-Zeilen landen
+             * deshalb in Spalte 0. Nach dem Substitute wird das Whitespace vor jedem Kommentar
+             * (Statement-Präfix bzw. Suffix des vorherigen Kommentars) auf die Body-Einrückung
+             * gesetzt (top-level + verschachtelte Blöcke).
+             */
+            private static J.MethodDeclaration fixBodyCommentIndentation(J.MethodDeclaration m, String indent) {
+                if (m.getBody() == null || indent.isEmpty()) {
+                    return m;
+                }
+                List<Statement> fixed = new ArrayList<>();
+                for (Statement st : m.getBody().getStatements()) {
+                    fixed.add(fixStatementComments(st, indent));
+                }
+                return m.withBody(m.getBody().withStatements(fixed));
+            }
+
+            private static Statement fixStatementComments(Statement st, String indent) {
+                Space p = st.getPrefix();
+                Statement s = st;
+                if (!p.getComments().isEmpty()) {
+                    p = p.withWhitespace(ensureIndent(p.getWhitespace(), indent));
+                    List<Comment> comments = new ArrayList<>(p.getComments());
+                    for (int i = 1; i < comments.size(); i++) {
+                        Comment prev = comments.get(i - 1);
+                        comments.set(i - 1, prev.withSuffix(ensureIndent(prev.getSuffix(), indent)));
+                    }
+                    s = s.withPrefix(p.withComments(comments));
+                }
+                if (s instanceof J.Block b) {
+                    List<Statement> inner = new ArrayList<>();
+                    for (Statement is : b.getStatements()) {
+                        inner.add(fixStatementComments(is, indent + "    "));
+                    }
+                    s = b.withStatements(inner);
+                }
+                return s;
+            }
+
+            private static String ensureIndent(String ws, String indent) {
+                int nl = ws.lastIndexOf('\n');
+                return (nl >= 0 ? ws.substring(0, nl + 1) : "\n") + indent;
+            }
+
+            /** The whitespace the original body statements are indented with (after the last newline). */
+            private static String bodyIndent(J.MethodDeclaration m) {
+                String ws = "";
+                if (m.getBody() != null) {
+                    if (!m.getBody().getStatements().isEmpty()) {
+                        ws = m.getBody().getStatements().get(0).getPrefix().getWhitespace();
+                    } else {
+                        ws = m.getBody().getPrefix().getWhitespace();
+                    }
+                }
+                int nl = ws.lastIndexOf('\n');
+                if (nl >= 0) {
+                    ws = ws.substring(nl + 1);
+                }
+                return ws;
             }
 
             // ========== Helper ==========
 
-            /** Normalize body: remove leading indentation of the first token. */
-            private String normalizedBody() {
+            /**
+             * Normalize body: remove the common indentation and the leading whitespace of the
+             * first line. Comment indentation is fixed after the template substitution
+             * (see {@link #fixBodyCommentIndentation}), because JavaTemplate strips the
+             * template's own indentation.
+             */
+            private String normalizedBody(J.MethodDeclaration m) {
                 if (newBody == null || newBody.isBlank()) {
                     // N61: an empty body on a concrete method must be "{}" — ";" would not compile
                     // (abstract/interface methods are skipped above and keep their ";")

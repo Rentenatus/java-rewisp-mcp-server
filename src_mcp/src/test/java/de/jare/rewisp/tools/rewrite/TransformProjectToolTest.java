@@ -426,4 +426,29 @@ class TransformProjectToolTest {
         assertTrue(out.contains("scope:** required mode string"), out);
         assertTrue(out.contains("pattern:** optional OpenRewrite MethodMatcher"), out);
     }
+
+    @Test
+    void transform_replaceMethodBody_preservesCommentIndentation() throws Exception {
+        Path file = srcDir.resolve("Calc.java");
+        Files.writeString(file, """
+            class Calc {
+                int compute() {
+                    return 1 + 1;
+                }
+            }
+            """);
+        ProjectEntry entry = loadProject();
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("recipeId", "replace-method-body");
+        args.put("parameters", Map.of("className", "Calc", "methodName", "compute",
+                "newBody", "// compute the result\nint r = 1 + 1;\nreturn r;"));
+        args.put("dryRun", false);
+        CallToolResult result = tool.handle(null, req(args));
+        assertFalse(result.isError(), text(result));
+        String written = Files.readString(file);
+        System.out.println("### WRITTEN:\n" + written);
+        assertTrue(written.contains("    // compute the result"), written);
+        mgr.remove(entry.name());
+    }
 }
