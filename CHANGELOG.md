@@ -12,6 +12,13 @@ Conventions:
 
 ## Unreleased
 
+### 2026-12-06 — ReplaceMethodBodyRecipe: Wildcard-Pattern traf falsche Klassen (HIGH)
+
+- **className schränkt `pattern` ein:** Im Pattern-Modus wurde `className` komplett ignoriert — ein Wildcard-Pattern wie `*#getModelCheckBox(..)` traf gleichnamige Member in ALLEN Klassen (u. a. package-private Getter in `JackEditTreeContainer` statt nur in `JackEditTree`). `ReplaceMethodBodyRecipe` und `RemoveMemberRecipe` verlangen jetzt bei gesetztem `className` zusätzlich den Klassen-Match (inkl. anonymer Klassen via `Outer$N`). Fix `537df60`.
+- **Hardening:** Nach dem JavaTemplate-Substitute wird geprüft, dass die Methodendeklaration noch existiert — `replace-method-body` kann eine Methode nie entfernen, höchstens unverändert lassen.
+- Tests: `TransformProjectToolTest` 26/26, `RemoveMemberToolTest` 24/24, Full-Build 405 grün.
+
+
 ### 2026-12-06 — 2 weichere Meldungen aus docs/bugs/ behoben
 
 - **replace-method-body matcht keine anonymen inneren Klassen (MEDIUM):** `enclosingClass()` liefert für `new X() { ... }` null — solche Methoden konnten nie matchen. `RecipeSupport` kennt jetzt `enclosingAnonymousClass()`, `matchesPattern(m, J.NewClass, pattern)` (mit Wildcard-Fallback) und `matchesAnonymousClassName()` (`Outer$N` via Ordinalzahl). Fix `3cfe716`, Tests `TransformProjectToolTest` 22/22.
@@ -416,3 +423,7 @@ left empty — new reports go there again, resolved ones are archived here.
 
 - `replace-method-body-does-not-match-anonymous-inner-classes.md` (MEDIUM) → fixed `3cfe716`: anonymous inner class methods (`new X() { ... }`) now match via `J.NewClass`-aware pattern matching and `Outer$N` className.
 - `transaction-survives-project-reload.md` (LOW) → fixed `544de31`: `reload_java_project` rolls back an open transaction (reported in `ReloadResult`), so the next `begin_transaction` no longer fails with DOMAIN_ERROR.
+
+## Archive — resolved live bugs 2026-12-06 (4th batch, report from docs/bugs/)
+
+- `replace-method-body-deleted-package-private-getters.md` (HIGH) → fixed `537df60`: `className` now also constrains `pattern` mode in `ReplaceMethodBodyRecipe`/`RemoveMemberRecipe` (no more wildcard hits on same-named members in other classes); template substitution verifies the method declaration survives, so a body replace can never delete the method.
