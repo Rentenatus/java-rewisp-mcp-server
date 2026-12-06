@@ -342,4 +342,88 @@ class TransformProjectToolTest {
         assertTrue(written.contains("keep"), written);
         mgr.remove(entry.name());
     }
+
+    @Test
+    void transform_externalYaml_stockRecipe_applies() throws Exception {
+        // Bugfix: stock OpenRewrite recipes in recipeYaml must resolve and run (not silent no-op)
+        Path file = srcDir.resolve("Calc.java");
+        Files.writeString(file, """
+            class Calc {
+                int compute() {
+                    return 1 + 1;
+                }
+            }
+            """);
+        ProjectEntry entry = loadProject();
+        String yaml = """
+            type: specs.openrewrite.org/v1beta/recipe
+            name: demo.Rename
+            displayName: Rename compute
+            recipeList:
+              - org.openrewrite.java.ChangeMethodName:
+                  methodPattern: Calc#compute(..)
+                  newMethodName: calculate
+            """;
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("recipeYaml", yaml);
+        args.put("dryRun", false);
+        CallToolResult result = tool.handle(null, req(args));
+        assertFalse(result.isError(), text(result));
+        String written = Files.readString(file);
+        assertTrue(written.contains("calculate()"), written);
+        mgr.remove(entry.name());
+    }
+
+    @Test
+    void transform_externalYaml_unknownRecipe_failsHardNotSilent() throws Exception {
+        // Bugfix: unresolvable recipeList names were silently dropped by initialize()
+        // (e.g. org.openrewrite.java.ChangeLiteral is only a visitor since OR 8.90.x)
+        Files.writeString(srcDir.resolve("Calc.java"), "class Calc {}\n");
+        ProjectEntry entry = loadProject();
+        String yaml = """
+            type: specs.openrewrite.org/v1beta/recipe
+            name: demo.Broken
+            displayName: Broken
+            recipeList:
+              - org.openrewrite.java.ChangeLiteral:
+                  oldLiteral: 1
+                  newLiteral: 2
+            """;
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("recipeYaml", yaml);
+        args.put("dryRun", false);
+        CallToolResult result = tool.handle(null, req(args));
+        assertTrue(result.isError(), text(result));
+        assertTrue(text(result).contains("INVALID_PARAMS"), text(result));
+        assertTrue(text(result).contains("org.openrewrite.java.ChangeLiteral"), text(result));
+        mgr.remove(entry.name());
+    }
+
+    @Test
+    void transform_recipeId_missingScope_rejectedNotSilent() throws Exception {
+        // Bugfix: scope is a required mode string for remove-member/rename-symbol
+        Files.writeString(srcDir.resolve("Calc.java"), "class Calc { int f() { return 1; } }\n");
+        ProjectEntry entry = loadProject();
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("recipeId", "remove-member");
+        args.put("parameters", Map.of("className", "Calc", "memberName", "f"));
+        args.put("dryRun", false);
+        CallToolResult result = tool.handle(null, req(args));
+        assertTrue(result.isError(), text(result));
+        assertTrue(text(result).contains("INVALID_PARAMS"), text(result));
+        assertTrue(text(result).contains("scope"), text(result));
+        mgr.remove(entry.name());
+    }
+
+    @Test
+    void listRecipes_documentsScopeAndPatternParams() {
+        CallToolResult result = listTool.handle(null, new CallToolRequest("list_recipes", Map.of()));
+        assertFalse(result.isError());
+        String out = text(result);
+        assertTrue(out.contains("scope:** required mode string"), out);
+        assertTrue(out.contains("pattern:** optional OpenRewrite MethodMatcher"), out);
+    }
 }

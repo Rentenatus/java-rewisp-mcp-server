@@ -58,6 +58,14 @@ public class ListRecipesTool extends BaseReadTool {
             sb.append("- **allowedParameters:** ")
               .append(def.allowedParameters().isEmpty() ? "—" : String.join(", ", def.allowedParameters()))
               .append('\n');
+            if (def.allowedParameters().contains("scope")) {
+                sb.append("- **scope:** required mode string — `class` | `method` | `field`. "
+                        + "Without it the recipe silently matches nothing.\n");
+            }
+            if (def.allowedParameters().contains("pattern")) {
+                sb.append("- **pattern:** optional OpenRewrite MethodMatcher (e.g. `com.foo.Bar#baz(..)`); "
+                        + "limits the recipe to matching method declarations.\n");
+            }
             sb.append("- **Recipe class:** `").append(def.recipeClass()).append("`\n\n");
         }
         return ok(sb);
