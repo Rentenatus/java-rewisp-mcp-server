@@ -12,6 +12,18 @@ Conventions:
 
 ## Unreleased
 
+### 2026-12-06 — 6 Live-Bugs aus docs/bugs/ behoben (alle mit Regression-Tests)
+
+- **load-java-project ignoriert build-helper-Source-Roots (HIGH):** `ProjectBuildHelpers` parst jetzt pro Modul-pom ein custom `<sourceDirectory>` (ohne `<testSourceDirectory>`) und `build-helper-maven-plugin` `add-source`-Einträge (pro Execution, `${project.basedir}`/`${basedir}` aufgelöst) und hängt sie sowohl an `mavenSourceDirs` als auch als zusätzliche Input-Ressourcen an den `MavenLauncher`. wjj-Layout (`src` + `src_jh` + `../git_ndimcol/src`) lädt damit ohne PARSE_ERROR. Test: `MavenSourceDirsTest` (5).
+- **Stock-OpenRewrite-Rezepte aus recipeYaml waren silent no-op (HIGH):** OpenRewrite droppt unaufgelöste `recipeList`-Namen beim Laden/initialize stillschweigend (z. B. `org.openrewrite.java.ChangeLiteral` — seit OR 8.90.x nur noch Visitor). `TransformProjectOperations` extrahiert jetzt alle `recipeList`/`preconditions`-Namen aus dem YAML und prüft sie gegen den Server-Classpath (+ `Class.forName`-Fallback); unaufgelöst = harter `INVALID_PARAMS` mit Namensliste und Hinweis auf Ersatz-Rezepte.
+- **transform_project meldet 0 changes ohne Diagnose (LOW):** NO_CHANGES enthält jetzt Rezept-Name, recipeList-Größe, Parameter und Scope-Umfang („whole project“ vs. „N scoped file(s)“).
+- **scope-Param war undokumentierter Modus-String mit silent no-match (MEDIUM):** `scope` (class|method|field) ist bei `remove-member`/`rename-symbol` jetzt Pflicht — fehlt er, `INVALID_PARAMS` statt silent no-match; `list_recipes` dokumentiert `scope`/`pattern` in der Ausgabe.
+- **replace-method-body zerstört Kommentar-Einrückung (MEDIUM):** JavaTemplate strippt die Template-Einrückung, Kommentare landeten in Spalte 0. Nach dem Substitute werden die Kommentar-Präfixes jetzt auf die Body-Einrückung gesetzt (`ReplaceMethodBodyRecipe.fixBodyCommentIndentation`).
+- **remove+add-field verschiebt Deklaration ohne Javadoc (MEDIUM):** `RemoveMemberRecipe` transferiert führende Kommentare (Javadoc) des entfernten Members auf das nächste Statement; `AddFieldRecipe` hat neuen optionalen `index`-Parameter (0-basierte Member-Position) statt immer ans Klassenende anzuhängen.
+
+Tests: `MavenSourceDirsTest` 5/5, `TransformProjectToolTest` 19/19. Bug-Reports aus `docs/bugs/` archiviert (gelöscht).
+
+
 ### 2026-12-01 — JSON editing in rewisp (json_* tools, 40 → 53) via jsonCasted_edit edit server
 
 - Backend (separate repo jsonCasted_edit, branch feature/json-mcp): new MCP-free package
