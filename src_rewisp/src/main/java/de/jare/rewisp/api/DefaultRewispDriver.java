@@ -105,11 +105,20 @@ public class DefaultRewispDriver implements RewispDriver {
     }
 
     @Override
-    public List<ProjectInfo> reloadProjects(String nameOrAlias, boolean expired) {
+    public ReloadResult reloadProjects(String nameOrAlias, boolean expired) {
         ProjectLock.lock();
         try {
-            return ProjectOperations.reload(manager, nameOrAlias, expired).stream()
+            // offene TX überlebt den Reload nicht: zurückrollen, damit das nächste
+            // begin_transaction nicht mit DOMAIN_ERROR "already active" fehlschlägt
+            EditManager em = editManager; // may be null (driver without EditManager)
+            boolean txRolledBack = em != null && em.isInTransaction();
+            int discarded = txRolledBack ? em.getPendingChangeCount() : 0;
+            if (txRolledBack) {
+                em.rollbackTransaction();
+            }
+            List<ProjectInfo> infos = ProjectOperations.reload(manager, nameOrAlias, expired).stream()
                     .map(manager::find).filter(Objects::nonNull).map(DefaultRewispDriver::info).toList();
+            return new ReloadResult(infos, txRolledBack, discarded);
         } finally {
             ProjectLock.unlock();
         }

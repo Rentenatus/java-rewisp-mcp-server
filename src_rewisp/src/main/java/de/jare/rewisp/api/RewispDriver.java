@@ -41,9 +41,15 @@ public interface RewispDriver {
      * Reloads a project from its original source. With {@code expired=true}, all
      * expired projects are reloaded (plus {@code nameOrAlias}, if given).
      *
-     * @return the reloaded projects; empty if nothing had expired
+     * An open transaction is rolled back first (its pending changes are discarded),
+     * so the next begin_transaction works after a reload.
+     *
+     * @return the reloaded projects and whether a transaction was rolled back
      */
-    List<ProjectInfo> reloadProjects(String nameOrAlias, boolean expired);
+    ReloadResult reloadProjects(String nameOrAlias, boolean expired);
+
+    /** Reload outcome: reloaded projects plus info about a discarded open transaction. */
+    record ReloadResult(List<ProjectInfo> projects, boolean transactionRolledBack, int discardedTxChanges) {}
 
     /** Numbers and directories of a loaded project. */
     ProjectMetadata projectMetadata(String project);

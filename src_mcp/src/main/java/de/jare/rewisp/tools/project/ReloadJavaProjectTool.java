@@ -83,13 +83,21 @@ public class ReloadJavaProjectTool extends BaseProjectTool {
         Boolean expiredArg = arg(request, "expired") == null ? null : toBoolean(arg(request, "expired")); // N102: arguments may be null
         boolean expired = expiredArg != null && expiredArg;
 
-        var reloaded = driver.reloadProjects(name, expired);
+        var result = driver.reloadProjects(name, expired);
+        var reloaded = result.projects();
         if (reloaded.isEmpty()) {
-            return ok("No expired projects to reload.");
+            return ok("No expired projects to reload."
+                    + (result.transactionRolledBack()
+                            ? " (An open transaction was rolled back: " + result.discardedTxChanges()
+                                    + " pending change(s) discarded.)" : ""));
         }
 
         StringBuilder sb = new StringBuilder();
         sb.append("# Project Reload Complete\n\n");
+        if (result.transactionRolledBack()) {
+            sb.append("**Transaction:** an open transaction was rolled back before the reload — ")
+              .append(result.discardedTxChanges()).append(" pending change(s) discarded.\n\n");
+        }
         sb.append("**Reloaded:** ").append(reloaded.size()).append(" project(s)\n\n");
         for (var p : reloaded) {
             sb.append("- **").append(p.name()).append("** — ")
