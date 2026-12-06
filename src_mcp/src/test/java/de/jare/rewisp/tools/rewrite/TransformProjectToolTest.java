@@ -451,4 +451,54 @@ class TransformProjectToolTest {
         assertTrue(written.contains("    // compute the result"), written);
         mgr.remove(entry.name());
     }
+
+    @Test
+    void transform_addFieldWithIndex_insertsAtPosition() throws Exception {
+        Path file = srcDir.resolve("Cfg.java");
+        Files.writeString(file, """
+            class Cfg {
+                int a;
+                int b;
+            }
+            """);
+        ProjectEntry entry = loadProject();
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("recipeId", "add-field");
+        args.put("parameters", Map.of("className", "Cfg", "fieldName", "first",
+                "type", "int", "modifiers", "private", "index", "0"));
+        args.put("dryRun", false);
+        CallToolResult result = tool.handle(null, req(args));
+        assertFalse(result.isError(), text(result));
+        String written = Files.readString(file);
+        System.out.println("### ADD-INDEX:\n" + written);
+        assertTrue(written.indexOf("first") < written.indexOf("int a"), written);
+        mgr.remove(entry.name());
+    }
+
+    @Test
+    void transform_removeMemberField_transfersJavadocToNextMember() throws Exception {
+        Path file = srcDir.resolve("Doc.java");
+        Files.writeString(file, """
+            class Doc {
+                /** The old field. */
+                int old;
+                int next;
+            }
+            """);
+        ProjectEntry entry = loadProject();
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("recipeId", "remove-member");
+        args.put("parameters", Map.of("scope", "field", "className", "Doc", "memberName", "old"));
+        args.put("dryRun", false);
+        CallToolResult result = tool.handle(null, req(args));
+        assertFalse(result.isError(), text(result));
+        String written = Files.readString(file);
+        System.out.println("### REMOVE-JAVADOC:\n" + written);
+        assertFalse(written.contains("int old"), written);
+        assertTrue(written.contains("/** The old field. */"), written);
+        assertTrue(written.indexOf("/** The old field. */") < written.indexOf("int next"), written);
+        mgr.remove(entry.name());
+    }
 }

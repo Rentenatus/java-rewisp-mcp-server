@@ -35,6 +35,11 @@ public class AddFieldRecipe extends Recipe {
     private String type;
     private String modifiers;
     private String initializer;
+    /**
+     * Optional: 0-based position among the class members where the field is inserted.
+     * Empty/negative = append at the end (previous behavior).
+     */
+    private String index;
     /** Comma-separated FQN import list (resolved by the Spoon pre-analysis). */
     private String imports;
 
@@ -67,6 +72,7 @@ public class AddFieldRecipe extends Recipe {
     public void setType(String type) { this.type = type; }
     public void setModifiers(String modifiers) { this.modifiers = modifiers; }
     public void setInitializer(String initializer) { this.initializer = initializer; }
+    public void setIndex(String index) { this.index = index; }
     public void setImports(String imports) { this.imports = imports; }
 
     // ========== Getter ==========
@@ -76,6 +82,7 @@ public class AddFieldRecipe extends Recipe {
     public String getType() { return type; }
     public String getModifiers() { return modifiers; }
     public String getInitializer() { return initializer; }
+    public String getIndex() { return index; }
     public String getImports() { return imports; }
 
     @Override
@@ -117,8 +124,29 @@ public class AddFieldRecipe extends Recipe {
                     maybeAddImport(fqn, false);
                 }
 
-                return buildFieldTemplate().apply(getCursor(),
+                J.Block applied = buildFieldTemplate().apply(getCursor(),
                         b.getCoordinates().lastStatement());
+                // optionaler index-Parameter: neues Feld (zuletzt angehängt) an Position verschieben
+                int at = parseIndex();
+                if (at >= 0 && !applied.getStatements().isEmpty()) {
+                    List<Statement> stmts = new java.util.ArrayList<>(applied.getStatements());
+                    Statement added = stmts.remove(stmts.size() - 1);
+                    stmts.add(Math.min(at, stmts.size()), added);
+                    applied = applied.withStatements(stmts);
+                }
+                return applied;
+            }
+
+            /** Parses the optional index parameter; -1 = append at the end. */
+            private int parseIndex() {
+                if (index == null || index.isBlank()) {
+                    return -1;
+                }
+                try {
+                    return Integer.parseInt(index.trim());
+                } catch (NumberFormatException e) {
+                    return -1;
+                }
             }
 
             // ========== Helper ==========

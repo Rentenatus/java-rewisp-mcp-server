@@ -132,46 +132,73 @@ public class RemoveMemberRecipe extends Recipe {
                 boolean patternMode = pattern != null && !pattern.isBlank();
                 J.ClassDeclaration enclosing = RecipeSupport.enclosingClass(getCursor());
                 List<Statement> kept = new ArrayList<>();
-                boolean removed = false;
+                Statement removedStmt = null;
                 for (Statement stmt : body.getStatements()) {
-                    if (!removed && stmt instanceof J.MethodDeclaration m
+                    if (removedStmt == null && stmt instanceof J.MethodDeclaration m
                             && (patternMode
                                     ? RecipeSupport.matchesPattern(m, enclosing, pattern)
                                     : memberName != null && memberName.equals(m.getSimpleName())
                                             && (!signatureGiven || signatureMatches(m, sigParams)))) {
-                        removed = true;
+                        removedStmt = stmt;
                         continue; // Statement entfernen
                     }
                     kept.add(stmt);
                 }
-                return removed ? body.withStatements(kept) : body;
+                if (removedStmt == null) {
+                    return body;
+                }
+                return body.withStatements(transferComments(removedStmt, kept));
             }
 
             /** Removes the field declaration; for multi-declarations only the variable. */
             private J.Block removeField(J.Block body) {
                 List<Statement> kept = new ArrayList<>();
-                boolean removed = false;
+                Statement removedStmt = null;
                 for (Statement stmt : body.getStatements()) {
-                    if (!removed && stmt instanceof J.VariableDeclarations vars) {
+                    if (removedStmt == null && stmt instanceof J.VariableDeclarations vars) {
                         List<J.VariableDeclarations.NamedVariable> keptVars = new ArrayList<>();
+                        boolean dropVar = false;
                         for (J.VariableDeclarations.NamedVariable nv : vars.getVariables()) {
-                            if (!removed && memberName != null && memberName.equals(nv.getSimpleName())) {
-                                removed = true;
+                            if (!dropVar && memberName != null && memberName.equals(nv.getSimpleName())) {
+                                dropVar = true;
                                 continue;
                             }
                             keptVars.add(nv);
                         }
                         if (keptVars.size() < vars.getVariables().size()) {
                             if (keptVars.isEmpty()) {
-                                continue; // ganze Anweisung entfernen
+                                removedStmt = stmt; // ganze Anweisung entfernen (Kommentare transferieren)
+                                continue;
                             }
+                            // nur einzelne Variable entfernt: Javadoc bleibt an der Deklaration
                             kept.add(vars.withVariables(keptVars));
                             continue;
                         }
                     }
                     kept.add(stmt);
                 }
-                return removed ? body.withStatements(kept) : body;
+                if (removedStmt == null) {
+                    return body;
+                }
+                return body.withStatements(transferComments(removedStmt, kept));
+            }
+
+            /**
+             * Leading comments (e.g. Javadoc) of a removed member are transferred to the next
+             * kept statement, so a remove+add sequence does not silently drop the documentation.
+             */
+            private static List<Statement> transferComments(Statement removed, List<Statement> kept) {
+                if (kept.isEmpty() || removed.getPrefix().getComments().isEmpty()) {
+                    return kept;
+                }
+                List<Statement> out = new ArrayList<>(kept);
+                Statement first = out.get(0);
+                org.openrewrite.java.tree.Space rp = removed.getPrefix();
+                org.openrewrite.java.tree.Space fp = first.getPrefix();
+                List<org.openrewrite.java.tree.Comment> merged = new ArrayList<>(rp.getComments());
+                merged.addAll(fp.getComments());
+                out.set(0, first.withPrefix(org.openrewrite.java.tree.Space.build(rp.getWhitespace(), merged)));
+                return out;
             }
 
             /** Checks the declared class against the className parameter. */
