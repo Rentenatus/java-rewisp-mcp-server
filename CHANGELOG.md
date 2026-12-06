@@ -12,6 +12,12 @@ Conventions:
 
 ## Unreleased
 
+### 2026-12-06 — 2 weichere Meldungen aus docs/bugs/ behoben
+
+- **replace-method-body matcht keine anonymen inneren Klassen (MEDIUM):** `enclosingClass()` liefert für `new X() { ... }` null — solche Methoden konnten nie matchen. `RecipeSupport` kennt jetzt `enclosingAnonymousClass()`, `matchesPattern(m, J.NewClass, pattern)` (mit Wildcard-Fallback) und `matchesAnonymousClassName()` (`Outer$N` via Ordinalzahl). Fix `3cfe716`, Tests `TransformProjectToolTest` 22/22.
+- **offene Transaktion überlebt reload_java_project (LOW):** `reloadProjects()` rollt eine aktive TX jetzt vor dem Reload zurück und meldet das als `ReloadResult(transactionRolledBack, discardedTxChanges)`; das Tool gibt einen Hinweis aus, das nächste `begin_transaction` klappt. Fix `544de31`, Test `DefaultRewispDriverTest` 30/30.
+
+
 ### 2026-12-06 — 2 weitere Live-Bugs aus docs/bugs/ behoben
 
 - **EDIT_BREAKS_COMPILATION-Validator kannte externe Source-Roots nicht (HIGH):** Der pre-write Validierungs-Launcher in `SpoonModelService.build()` bekam nur ignorierte Input-Dirs als echte Ressourcen; externe build-helper-Roots (z. B. `../git_ndimcol/src`) fehlten → jede Edit-Validierung auf wjj schlug fehl. `inputResourcesToAdd()` fügt jetzt alle nicht durch Snapshot-Dateien abgedeckten Input-Dirs hinzu (abgedeckte bleiben VirtualFiles, kein "already defined"). Fix `34af0e1`, Test `InputResourcesToAddTest` (2).
@@ -405,3 +411,8 @@ left empty — new reports go there again, resolved ones are archived here.
 
 - `edit-validator-ignores-external-source-roots.md` (HIGH) → fixed `34af0e1`: validation launcher now gets all input dirs not covered by snapshot files (external build-helper roots) as real input resources.
 - `replace-method-body-param-is-newBody-not-body.md` (HIGH) → fixed `0aac504`: `ReplaceMethodBodyRecipe.validate()` requires `newBody`; external YAML recipes are `validateAll()`-checked → `INVALID_PARAMS` instead of a silently emptied body.
+
+## Archive — resolved live bugs 2026-12-06 (3rd batch, reports from docs/bugs/)
+
+- `replace-method-body-does-not-match-anonymous-inner-classes.md` (MEDIUM) → fixed `3cfe716`: anonymous inner class methods (`new X() { ... }`) now match via `J.NewClass`-aware pattern matching and `Outer$N` className.
+- `transaction-survives-project-reload.md` (LOW) → fixed `544de31`: `reload_java_project` rolls back an open transaction (reported in `ReloadResult`), so the next `begin_transaction` no longer fails with DOMAIN_ERROR.
