@@ -536,4 +536,54 @@ class TransformProjectToolTest {
         assertTrue(Files.readString(file).contains("return 1 + 1;"), "body must stay unchanged");
         mgr.remove(entry.name());
     }
+
+    @Test
+    void transform_replaceMethodBody_patternMatchesAnonymousInnerClass() throws Exception {
+        // Bugfix: Methoden in anonymen inneren Klassen (new X() { ... }) matchen jetzt
+        Path file = srcDir.resolve("Host.java");
+        Files.writeString(file, """
+            class Host {
+                Runnable r = new Runnable() {
+                    public void run() {
+                        System.out.println("old");
+                    }
+                };
+            }
+            """);
+        ProjectEntry entry = loadProject();
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("recipeId", "replace-method-body");
+        args.put("parameters", Map.of("pattern", "*#run(..)", "newBody", "System.out.println(\"new\");"));
+        args.put("dryRun", false);
+        CallToolResult result = tool.handle(null, req(args));
+        assertFalse(result.isError(), text(result));
+        assertTrue(Files.readString(file).contains("\"new\""), Files.readString(file));
+        mgr.remove(entry.name());
+    }
+
+    @Test
+    void transform_replaceMethodBody_classNameDollar1MatchesAnonymousInnerClass() throws Exception {
+        Path file = srcDir.resolve("Host2.java");
+        Files.writeString(file, """
+            class Host2 {
+                Runnable r = new Runnable() {
+                    public void run() {
+                        System.out.println("old");
+                    }
+                };
+            }
+            """);
+        ProjectEntry entry = loadProject();
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("recipeId", "replace-method-body");
+        args.put("parameters", Map.of("className", "Host2$1", "methodName", "run",
+                "newBody", "System.out.println(\"new\");"));
+        args.put("dryRun", false);
+        CallToolResult result = tool.handle(null, req(args));
+        assertFalse(result.isError(), text(result));
+        assertTrue(Files.readString(file).contains("\"new\""), Files.readString(file));
+        mgr.remove(entry.name());
+    }
 }

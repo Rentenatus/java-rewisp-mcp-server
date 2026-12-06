@@ -38,6 +38,97 @@ public final class RecipeSupport {
     }
 
     /**
+     * Pattern match for a method inside an anonymous class body ({@code new X() { ... }}):
+     * delegates to {@link MethodMatcher#matches(J.MethodDeclaration, J.NewClass)} and falls back
+     * to a wildcard-type/name comparison when the types are unattributed (noclasspath).
+     */
+    public static boolean matchesPattern(J.MethodDeclaration method, J.NewClass anonymous, String pattern) {
+        if (pattern == null || pattern.isBlank()) {
+            return false;
+        }
+        MethodMatcher mm = new MethodMatcher(pattern);
+        if (mm.matches(method, anonymous)) {
+            return true;
+        }
+        String p = pattern.trim();
+        int hash = p.indexOf('#');
+        if (hash < 0) {
+            return false;
+        }
+        String typePart = p.substring(0, hash).trim();
+        String methodPart = p.substring(hash + 1).trim();
+        String methodName = methodPart.contains("(")
+                ? methodPart.substring(0, methodPart.indexOf('(')).trim() : methodPart;
+        boolean wildcardType = typePart.isEmpty() || typePart.equals("*")
+                || typePart.endsWith(".*") || typePart.equals("..");
+        return wildcardType && (methodName.equals("*") || methodName.equals(method.getSimpleName()));
+    }
+
+    /**
+     * The {@link J.NewClass} whose body the cursor is inside (anonymous class), or {@code null}
+     * when the cursor is not inside an anonymous class body.
+     */
+    public static J.NewClass enclosingAnonymousClass(Cursor cursor) {
+        for (Iterator<Object> it = cursor.getPath(); it.hasNext(); ) {
+            Object value = it.next();
+            if (value instanceof J.NewClass nc && nc.getBody() != null) {
+                return nc;
+            }
+            if (value instanceof J.ClassDeclaration) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Matches {@code className} of the form {@code Outer$N} against the anonymous class the cursor
+     * is inside: the outer named class must match {@code Outer} and the anonymous class must be the
+     * N-th anonymous class (1-based, in source order) of that outer class.
+     */
+    public static boolean matchesAnonymousClassName(String className, Cursor cursor) {
+        int dollar = className == null ? -1 : className.lastIndexOf('$');
+        if (dollar <= 0) {
+            return false;
+        }
+        String outerName = className.substring(0, dollar);
+        final int num;
+        try {
+            num = Integer.parseInt(className.substring(dollar + 1));
+        } catch (NumberFormatException e) {
+            return false;
+        }
+        J.NewClass anon = enclosingAnonymousClass(cursor);
+        if (anon == null) {
+            return false;
+        }
+        J.ClassDeclaration outer = null;
+        for (Iterator<Object> it = cursor.getPath(); it.hasNext(); ) {
+            Object value = it.next();
+            if (value instanceof J.ClassDeclaration c) {
+                outer = c;
+                break;
+            }
+        }
+        if (outer == null || !matchesClass(outerName, outer)) {
+            return false;
+        }
+        List<J.NewClass> anons = new ArrayList<>();
+        outer.accept(new org.openrewrite.java.JavaIsoVisitor<List<J.NewClass>>() {
+            @Override
+            public J.NewClass visitNewClass(J.NewClass nc, List<J.NewClass> acc) {
+                J.NewClass v = super.visitNewClass(nc, acc);
+                if (v.getBody() != null) {
+                    acc.add(v);
+                }
+                return v;
+            }
+        }, anons);
+        int idx = anons.indexOf(anon);
+        return idx >= 0 && idx + 1 == num;
+    }
+
+    /**
      * The directly enclosing class declaration of the cursor. If the cursor is inside the body of an
      * anonymous class ({@code new X() { ... }}), there is no such declaration: {@code null},
      * so that the outer class is not mistakenly treated as the target.

@@ -117,16 +117,25 @@ public class ReplaceMethodBodyRecipe extends Recipe {
             public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
                 J.MethodDeclaration m = super.visitMethodDeclaration(method, ctx);
                 J.ClassDeclaration enclosing = RecipeSupport.enclosingClass(getCursor());
+                // Methoden in anonymen inneren Klassen (new X() { ... }): enclosing == null,
+                // das Anonymous-Class-Pendant matcht gegen J.NewClass bzw. Outer$N
+                J.NewClass anonymous = enclosing == null ? RecipeSupport.enclosingAnonymousClass(getCursor()) : null;
                 if (pattern != null && !pattern.isBlank()) {
                     // Pattern-Modus (transform_project): MethodMatcher decides, N targets per run
-                    if (enclosing == null || !RecipeSupport.matchesPattern(m, enclosing, pattern)) {
+                    boolean match = enclosing != null
+                            ? RecipeSupport.matchesPattern(m, enclosing, pattern)
+                            : anonymous != null && RecipeSupport.matchesPattern(m, anonymous, pattern);
+                    if (!match) {
                         return m;
                     }
                 } else {
                     if (methodName == null || !methodName.equals(m.getSimpleName())) {
                         return m;
                     }
-                    if (enclosing == null || !matchesClass(enclosing)) {
+                    boolean classMatch = enclosing != null
+                            ? matchesClass(enclosing)
+                            : anonymous != null && RecipeSupport.matchesAnonymousClassName(className, getCursor());
+                    if (!classMatch) {
                         return m;
                     }
                     List<String> sigParams = splitSignature();
