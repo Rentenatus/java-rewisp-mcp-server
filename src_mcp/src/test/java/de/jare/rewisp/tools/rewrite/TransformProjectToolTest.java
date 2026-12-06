@@ -501,4 +501,39 @@ class TransformProjectToolTest {
         assertTrue(written.indexOf("/** The old field. */") < written.indexOf("int next"), written);
         mgr.remove(entry.name());
     }
+
+    @Test
+    void transform_externalYaml_replaceMethodBodyWithBodyParam_failsHard_notSilentEmpty() throws Exception {
+        // Bugfix: 'body' ist kein Alias für 'newBody' — früher wurde der Body silent geleert
+        Path file = srcDir.resolve("Calc.java");
+        Files.writeString(file, """
+            class Calc {
+                int compute() {
+                    return 1 + 1;
+                }
+            }
+            """);
+        ProjectEntry entry = loadProject();
+        String yaml = """
+            type: specs.openrewrite.org/v1beta/recipe
+            name: demo.ReplaceBody
+            displayName: Replace body
+            recipeList:
+              - de.jare.rewisp.rewrite.recipes.ReplaceMethodBodyRecipe:
+                  className: Calc
+                  methodName: compute
+                  body: |
+                    return 42;
+            """;
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("recipeYaml", yaml);
+        args.put("dryRun", false);
+        CallToolResult result = tool.handle(null, req(args));
+        assertTrue(result.isError(), text(result));
+        assertTrue(text(result).contains("INVALID_PARAMS"), text(result));
+        assertTrue(text(result).contains("newBody"), text(result));
+        assertTrue(Files.readString(file).contains("return 1 + 1;"), "body must stay unchanged");
+        mgr.remove(entry.name());
+    }
 }

@@ -93,6 +93,22 @@ public class ReplaceMethodBodyRecipe extends Recipe {
         return "Replaces the entire body of method " + methodName + " in class " + className + ".";
     }
 
+    /**
+     * {@code newBody} is required: without it the body would be silently replaced by "{}"
+     * (data loss). In particular {@code body} — the parameter name AddMethodRecipe uses —
+     * is NOT an alias here; an external YAML with {@code body:} fails validation instead of
+     * emptying the method.
+     */
+    @Override
+    public org.openrewrite.Validated<Object> validate() {
+        if (newBody == null) {
+            return new org.openrewrite.Validated.Invalid<>("newBody", null,
+                    "newBody is required — 'body' is not an alias for it; "
+                            + "without newBody the method body would be silently emptied", null);
+        }
+        return super.validate();
+    }
+
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {
         return new JavaIsoVisitor<ExecutionContext>() {

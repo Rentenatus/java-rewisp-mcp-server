@@ -240,6 +240,18 @@ final class TransformProjectOperations {
                 }
             }
             initializeDeclarative(recipe);
+            // Recipe-Validierung (z.B. fehlendes newBody bei ReplaceMethodBodyRecipe — 'body' ist
+            // kein Alias) hart als INVALID_PARAMS, statt silent mit geleertem Body zu laufen
+            List<String> failures = recipe.validateAll().stream()
+                    .filter(org.openrewrite.Validated::isInvalid)
+                    .flatMap(v -> v.failures().stream())
+                    .map(f -> (f.getProperty() != null ? f.getProperty() + ": " : "") + f.getMessage())
+                    .toList();
+            if (!failures.isEmpty()) {
+                throw new RewispException(ErrorType.INVALID_PARAMS,
+                        "Recipe validation failed for '" + recipe.getName() + "': " + failures,
+                        Map.of("recipe", recipe.getName()));
+            }
             return recipe;
         } catch (RewispException e) {
             throw e;
