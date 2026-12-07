@@ -12,6 +12,37 @@ Conventions:
 
 ## Unreleased
 
+### 2026-12-06 — ReplaceMethodBodyRecipe: Wildcard-Pattern traf falsche Klassen (HIGH)
+
+- **className schränkt `pattern` ein:** Im Pattern-Modus wurde `className` komplett ignoriert — ein Wildcard-Pattern wie `*#getModelCheckBox(..)` traf gleichnamige Member in ALLEN Klassen (u. a. package-private Getter in `JackEditTreeContainer` statt nur in `JackEditTree`). `ReplaceMethodBodyRecipe` und `RemoveMemberRecipe` verlangen jetzt bei gesetztem `className` zusätzlich den Klassen-Match (inkl. anonymer Klassen via `Outer$N`). Fix `537df60`.
+- **Hardening:** Nach dem JavaTemplate-Substitute wird geprüft, dass die Methodendeklaration noch existiert — `replace-method-body` kann eine Methode nie entfernen, höchstens unverändert lassen.
+- Tests: `TransformProjectToolTest` 26/26, `RemoveMemberToolTest` 24/24, Full-Build 405 grün.
+
+
+### 2026-12-06 — 2 weichere Meldungen aus docs/bugs/ behoben
+
+- **replace-method-body matcht keine anonymen inneren Klassen (MEDIUM):** `enclosingClass()` liefert für `new X() { ... }` null — solche Methoden konnten nie matchen. `RecipeSupport` kennt jetzt `enclosingAnonymousClass()`, `matchesPattern(m, J.NewClass, pattern)` (mit Wildcard-Fallback) und `matchesAnonymousClassName()` (`Outer$N` via Ordinalzahl). Fix `3cfe716`, Tests `TransformProjectToolTest` 22/22.
+- **offene Transaktion überlebt reload_java_project (LOW):** `reloadProjects()` rollt eine aktive TX jetzt vor dem Reload zurück und meldet das als `ReloadResult(transactionRolledBack, discardedTxChanges)`; das Tool gibt einen Hinweis aus, das nächste `begin_transaction` klappt. Fix `544de31`, Test `DefaultRewispDriverTest` 30/30.
+
+
+### 2026-12-06 — 2 weitere Live-Bugs aus docs/bugs/ behoben
+
+- **EDIT_BREAKS_COMPILATION-Validator kannte externe Source-Roots nicht (HIGH):** Der pre-write Validierungs-Launcher in `SpoonModelService.build()` bekam nur ignorierte Input-Dirs als echte Ressourcen; externe build-helper-Roots (z. B. `../git_ndimcol/src`) fehlten → jede Edit-Validierung auf wjj schlug fehl. `inputResourcesToAdd()` fügt jetzt alle nicht durch Snapshot-Dateien abgedeckten Input-Dirs hinzu (abgedeckte bleiben VirtualFiles, kein "already defined"). Fix `34af0e1`, Test `InputResourcesToAddTest` (2).
+- **ReplaceMethodBodyRecipe: `body` statt `newBody` leerte den Body silent (HIGH):** `ReplaceMethodBodyRecipe.validate()` verlangt jetzt `newBody` (null → invalid, `body` ist kein Alias), und externe YAML-Rezepte werden nach dem Laden per `validateAll()` geprüft → `INVALID_PARAMS` statt geleertem Body. Fix `0aac504`, Test `TransformProjectToolTest` (20).
+
+
+### 2026-12-06 — 6 Live-Bugs aus docs/bugs/ behoben (alle mit Regression-Tests)
+
+- **load-java-project ignoriert build-helper-Source-Roots (HIGH):** `ProjectBuildHelpers` parst jetzt pro Modul-pom ein custom `<sourceDirectory>` (ohne `<testSourceDirectory>`) und `build-helper-maven-plugin` `add-source`-Einträge (pro Execution, `${project.basedir}`/`${basedir}` aufgelöst) und hängt sie sowohl an `mavenSourceDirs` als auch als zusätzliche Input-Ressourcen an den `MavenLauncher`. wjj-Layout (`src` + `src_jh` + `../git_ndimcol/src`) lädt damit ohne PARSE_ERROR. Test: `MavenSourceDirsTest` (5).
+- **Stock-OpenRewrite-Rezepte aus recipeYaml waren silent no-op (HIGH):** OpenRewrite droppt unaufgelöste `recipeList`-Namen beim Laden/initialize stillschweigend (z. B. `org.openrewrite.java.ChangeLiteral` — seit OR 8.90.x nur noch Visitor). `TransformProjectOperations` extrahiert jetzt alle `recipeList`/`preconditions`-Namen aus dem YAML und prüft sie gegen den Server-Classpath (+ `Class.forName`-Fallback); unaufgelöst = harter `INVALID_PARAMS` mit Namensliste und Hinweis auf Ersatz-Rezepte.
+- **transform_project meldet 0 changes ohne Diagnose (LOW):** NO_CHANGES enthält jetzt Rezept-Name, recipeList-Größe, Parameter und Scope-Umfang („whole project“ vs. „N scoped file(s)“).
+- **scope-Param war undokumentierter Modus-String mit silent no-match (MEDIUM):** `scope` (class|method|field) ist bei `remove-member`/`rename-symbol` jetzt Pflicht — fehlt er, `INVALID_PARAMS` statt silent no-match; `list_recipes` dokumentiert `scope`/`pattern` in der Ausgabe.
+- **replace-method-body zerstört Kommentar-Einrückung (MEDIUM):** JavaTemplate strippt die Template-Einrückung, Kommentare landeten in Spalte 0. Nach dem Substitute werden die Kommentar-Präfixes jetzt auf die Body-Einrückung gesetzt (`ReplaceMethodBodyRecipe.fixBodyCommentIndentation`).
+- **remove+add-field verschiebt Deklaration ohne Javadoc (MEDIUM):** `RemoveMemberRecipe` transferiert führende Kommentare (Javadoc) des entfernten Members auf das nächste Statement; `AddFieldRecipe` hat neuen optionalen `index`-Parameter (0-basierte Member-Position) statt immer ans Klassenende anzuhängen.
+
+Tests: `MavenSourceDirsTest` 5/5, `TransformProjectToolTest` 19/19. Bug-Reports aus `docs/bugs/` sind im Archive-Abschnitt unten archiviert; der Ordner bleibt leer für neue Meldungen.
+
+
 ### 2026-12-01 — JSON editing in rewisp (json_* tools, 40 → 53) via jsonCasted_edit edit server
 
 - Backend (separate repo jsonCasted_edit, branch feature/json-mcp): new MCP-free package
@@ -370,3 +401,29 @@ Regression tests: `AutoImportResolverTest` n11_* (4 cases, red-first). Live-veri
 2026-11-29 (server 1.1.3): the former repro body (`new int[SIZE]`, `new Grid()`) now
 resolves without `UNRESOLVED_TYPES`.
 
+## Archive — resolved live bugs 2026-12-06 (6 reports from docs/bugs/, all fixed same day)
+
+Reports lived in `docs/bugs/` from `cee0e59` until resolved; the folder is intentionally
+left empty — new reports go there again, resolved ones are archived here.
+
+- `load-java-project-ignores-build-helper-source-roots.md` (HIGH) → fixed `e1a6cf8`: custom `<sourceDirectory>` + build-helper `add-source` roots parsed per module pom and added to `mavenSourceDirs` + `MavenLauncher` input resources. Test: `MavenSourceDirsTest` (5).
+- `yaml-stock-openrewrite-recipes-silently-noop.md` (HIGH) → fixed `42f7a3c`: unresolvable `recipeList`/`preconditions` names are extracted from the YAML and fail hard with `INVALID_PARAMS` (OpenRewrite silently dropped them; `org.openrewrite.java.ChangeLiteral` is only a visitor since OR 8.90.x). Test: `TransformProjectToolTest`.
+- `transform-project-zero-changes-without-diagnosis.md` (LOW) → fixed `42f7a3c`: NO_CHANGES now reports recipe name, recipeList size, parameters and scope extent.
+- `recipe-scope-param-is-mode-string-silent-no-match.md` (MEDIUM) → fixed `42f7a3c`: `scope` required hard for `remove-member`/`rename-symbol`, documented in `list_recipes` output.
+- `replace-method-body-loses-comment-formatting.md` (MEDIUM) → fixed `18aeabf`: comment prefixes re-indented to the body indentation after the JavaTemplate substitution (`fixBodyCommentIndentation`).
+- `remove-add-member-moves-declaration-drops-javadoc.md` (MEDIUM) → fixed `f5d0cc9` (+ regression fix `ea3a89b`): leading comments of a removed member transfer to the next statement; `add-field` got optional `index` parameter for positional insert.
+
+
+## Archive — resolved live bugs 2026-12-06 (2nd batch, reports from docs/bugs/)
+
+- `edit-validator-ignores-external-source-roots.md` (HIGH) → fixed `34af0e1`: validation launcher now gets all input dirs not covered by snapshot files (external build-helper roots) as real input resources.
+- `replace-method-body-param-is-newBody-not-body.md` (HIGH) → fixed `0aac504`: `ReplaceMethodBodyRecipe.validate()` requires `newBody`; external YAML recipes are `validateAll()`-checked → `INVALID_PARAMS` instead of a silently emptied body.
+
+## Archive — resolved live bugs 2026-12-06 (3rd batch, reports from docs/bugs/)
+
+- `replace-method-body-does-not-match-anonymous-inner-classes.md` (MEDIUM) → fixed `3cfe716`: anonymous inner class methods (`new X() { ... }`) now match via `J.NewClass`-aware pattern matching and `Outer$N` className.
+- `transaction-survives-project-reload.md` (LOW) → fixed `544de31`: `reload_java_project` rolls back an open transaction (reported in `ReloadResult`), so the next `begin_transaction` no longer fails with DOMAIN_ERROR.
+
+## Archive — resolved live bugs 2026-12-06 (4th batch, report from docs/bugs/)
+
+- `replace-method-body-deleted-package-private-getters.md` (HIGH) → fixed `537df60`: `className` now also constrains `pattern` mode in `ReplaceMethodBodyRecipe`/`RemoveMemberRecipe` (no more wildcard hits on same-named members in other classes); template substitution verifies the method declaration survives, so a body replace can never delete the method.

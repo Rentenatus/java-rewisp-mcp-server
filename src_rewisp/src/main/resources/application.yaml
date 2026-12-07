@@ -44,6 +44,7 @@ rewrite:
         - modifiers
         - initializer
         - imports
+        - index
     - id: add-method
       displayName: Add Method
       description: Adds a new method to an existing class or interface

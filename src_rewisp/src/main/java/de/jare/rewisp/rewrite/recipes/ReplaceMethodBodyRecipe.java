@@ -10,9 +10,12 @@ import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.JavaTemplate;
+import org.openrewrite.java.tree.Comment;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.Space;
 import org.openrewrite.java.tree.Statement;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -90,6 +93,22 @@ public class ReplaceMethodBodyRecipe extends Recipe {
         return "Replaces the entire body of method " + methodName + " in class " + className + ".";
     }
 
+    /**
+     * {@code newBody} is required: without it the body would be silently replaced by "{}"
+     * (data loss). In particular {@code body} — the parameter name AddMethodRecipe uses —
+     * is NOT an alias here; an external YAML with {@code body:} fails validation instead of
+     * emptying the method.
+     */
+    @Override
+    public org.openrewrite.Validated<Object> validate() {
+        if (newBody == null) {
+            return new org.openrewrite.Validated.Invalid<>("newBody", null,
+                    "newBody is required — 'body' is not an alias for it; "
+                            + "without newBody the method body would be silently emptied", null);
+        }
+        return super.validate();
+    }
+
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {
         return new JavaIsoVisitor<ExecutionContext>() {
@@ -98,16 +117,39 @@ public class ReplaceMethodBodyRecipe extends Recipe {
             public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
                 J.MethodDeclaration m = super.visitMethodDeclaration(method, ctx);
                 J.ClassDeclaration enclosing = RecipeSupport.enclosingClass(getCursor());
+                // Methoden in anonymen inneren Klassen (new X() { ... }): enclosing == null,
+                // das Anonymous-Class-Pendant matcht gegen J.NewClass bzw. Outer$N
+                J.NewClass anonymous = enclosing == null ? RecipeSupport.enclosingAnonymousClass(getCursor()) : null;
                 if (pattern != null && !pattern.isBlank()) {
-                    // Pattern-Modus (transform_project): MethodMatcher decides, N targets per run
-                    if (enclosing == null || !RecipeSupport.matchesPattern(m, enclosing, pattern)) {
+                    // Pattern-Modus (transform_project): MethodMatcher decides, N targets per run.
+                    // Ist className gesetzt, schränkt er den Pattern ein — sonst trifft ein
+                    // Wildcard-Pattern wie "*#getX(..)" gleichnamige Methoden in ALLEN Klassen.
+                    if (enclosing != null) {
+                        if (className != null && !className.isBlank() && !matchesClass(enclosing)) {
+                            return m;
+                        }
+                        if (!RecipeSupport.matchesPattern(m, enclosing, pattern)) {
+                            return m;
+                        }
+                    } else if (anonymous != null) {
+                        if (className != null && !className.isBlank()
+                                && !RecipeSupport.matchesAnonymousClassName(className, getCursor())) {
+                            return m;
+                        }
+                        if (!RecipeSupport.matchesPattern(m, anonymous, pattern)) {
+                            return m;
+                        }
+                    } else {
                         return m;
                     }
                 } else {
                     if (methodName == null || !methodName.equals(m.getSimpleName())) {
                         return m;
                     }
-                    if (enclosing == null || !matchesClass(enclosing)) {
+                    boolean classMatch = enclosing != null
+                            ? matchesClass(enclosing)
+                            : anonymous != null && RecipeSupport.matchesAnonymousClassName(className, getCursor());
+                    if (!classMatch) {
                         return m;
                     }
                     List<String> sigParams = splitSignature();
@@ -125,17 +167,88 @@ public class ReplaceMethodBodyRecipe extends Recipe {
                     maybeAddImport(fqn, false);
                 }
 
-                JavaTemplate.Builder builder = JavaTemplate.builder(normalizedBody());
+                JavaTemplate.Builder builder = JavaTemplate.builder(normalizedBody(m));
                 for (String fqn : splitImports()) {
                     builder = builder.imports(fqn);
                 }
-                return builder.build().apply(getCursor(), m.getCoordinates().replaceBody());
+                J.MethodDeclaration replaced = builder.build().apply(getCursor(), m.getCoordinates().replaceBody());
+                // Hardening: Der Body-Wechsel darf die Methodendeklaration niemals verlieren
+                if (replaced == null || !replaced.getSimpleName().equals(m.getSimpleName())) {
+                    return m;
+                }
+                return fixBodyCommentIndentation(replaced, bodyIndent(m));
+            }
+
+            /**
+             * JavaTemplate strippt die Einrückung des Template-Strings; Kommentar-Zeilen landen
+             * deshalb in Spalte 0. Nach dem Substitute wird das Whitespace vor jedem Kommentar
+             * (Statement-Präfix bzw. Suffix des vorherigen Kommentars) auf die Body-Einrückung
+             * gesetzt (top-level + verschachtelte Blöcke).
+             */
+            private static J.MethodDeclaration fixBodyCommentIndentation(J.MethodDeclaration m, String indent) {
+                if (m.getBody() == null || indent.isEmpty()) {
+                    return m;
+                }
+                List<Statement> fixed = new ArrayList<>();
+                for (Statement st : m.getBody().getStatements()) {
+                    fixed.add(fixStatementComments(st, indent));
+                }
+                return m.withBody(m.getBody().withStatements(fixed));
+            }
+
+            private static Statement fixStatementComments(Statement st, String indent) {
+                Space p = st.getPrefix();
+                Statement s = st;
+                if (!p.getComments().isEmpty()) {
+                    p = p.withWhitespace(ensureIndent(p.getWhitespace(), indent));
+                    List<Comment> comments = new ArrayList<>(p.getComments());
+                    for (int i = 1; i < comments.size(); i++) {
+                        Comment prev = comments.get(i - 1);
+                        comments.set(i - 1, prev.withSuffix(ensureIndent(prev.getSuffix(), indent)));
+                    }
+                    s = s.withPrefix(p.withComments(comments));
+                }
+                if (s instanceof J.Block b) {
+                    List<Statement> inner = new ArrayList<>();
+                    for (Statement is : b.getStatements()) {
+                        inner.add(fixStatementComments(is, indent + "    "));
+                    }
+                    s = b.withStatements(inner);
+                }
+                return s;
+            }
+
+            private static String ensureIndent(String ws, String indent) {
+                int nl = ws.lastIndexOf('\n');
+                return (nl >= 0 ? ws.substring(0, nl + 1) : "\n") + indent;
+            }
+
+            /** The whitespace the original body statements are indented with (after the last newline). */
+            private static String bodyIndent(J.MethodDeclaration m) {
+                String ws = "";
+                if (m.getBody() != null) {
+                    if (!m.getBody().getStatements().isEmpty()) {
+                        ws = m.getBody().getStatements().get(0).getPrefix().getWhitespace();
+                    } else {
+                        ws = m.getBody().getPrefix().getWhitespace();
+                    }
+                }
+                int nl = ws.lastIndexOf('\n');
+                if (nl >= 0) {
+                    ws = ws.substring(nl + 1);
+                }
+                return ws;
             }
 
             // ========== Helper ==========
 
-            /** Normalize body: remove leading indentation of the first token. */
-            private String normalizedBody() {
+            /**
+             * Normalize body: remove the common indentation and the leading whitespace of the
+             * first line. Comment indentation is fixed after the template substitution
+             * (see {@link #fixBodyCommentIndentation}), because JavaTemplate strips the
+             * template's own indentation.
+             */
+            private String normalizedBody(J.MethodDeclaration m) {
                 if (newBody == null || newBody.isBlank()) {
                     // N61: an empty body on a concrete method must be "{}" — ";" would not compile
                     // (abstract/interface methods are skipped above and keep their ";")

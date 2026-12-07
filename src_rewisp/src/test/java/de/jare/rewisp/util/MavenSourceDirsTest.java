@@ -96,4 +96,39 @@ class MavenSourceDirsTest {
 
         assertTrue(dirs.contains(dir.resolve("src/main/java")), dirs.toString());
     }
+
+    @Test
+    void mavenSourceDirsIncludesCustomSourceDirectoryAndBuildHelperRoots(@TempDir Path tmp) throws Exception {
+        // wjj-Layout: <sourceDirectory>src</sourceDirectory> + build-helper add-source src_jh
+        // und ${project.basedir}/../shared/src — alles ohne src/main/java
+        Path dir = tmp.resolve("wjj-like");
+        Files.createDirectories(dir.resolve("module-a"));
+        Files.writeString(dir.resolve("pom.xml"), "<project><modules><module>module-a</module></modules></project>\n");
+        Files.writeString(dir.resolve("module-a/pom.xml"), "<project><build>"
+                + "<sourceDirectory>src</sourceDirectory>"
+                + "<testSourceDirectory>src_test</testSourceDirectory>"
+                + "<plugins><plugin>"
+                + "<groupId>org.codehaus.mojo</groupId><artifactId>build-helper-maven-plugin</artifactId>"
+                + "<executions>"
+                + "<execution><id>add-source</id><goals><goal>add-source</goal></goals>"
+                + "<configuration><sources><source>src_jh</source>"
+                + "<source>${project.basedir}/../shared/src</source></sources></configuration></execution>"
+                + "<execution><id>add-test-source</id><goals><goal>add-test-source</goal></goals>"
+                + "<configuration><sources><source>src_test</source></sources></configuration></execution>"
+                + "</executions>"
+                + "</plugin></plugins>"
+                + "</build></project>\n");
+        java(dir.resolve("module-a/src/p/A.java"), "A");
+        java(dir.resolve("module-a/src_jh/p/Jh.java"), "Jh");
+        java(dir.resolve("shared/src/p/Shared.java"), "Shared");
+        java(dir.resolve("module-a/src_test/p/ATest.java"), "ATest");
+
+        List<Path> dirs = ProjectBuildHelpers.mavenSourceDirs(dir);
+
+        assertTrue(dirs.contains(dir.resolve("module-a/src")), dirs.toString());
+        assertTrue(dirs.contains(dir.resolve("module-a/src_jh")), dirs.toString());
+        assertTrue(dirs.contains(dir.resolve("shared/src").normalize()), dirs.toString());
+        // Testquellen bleiben ausgeschlossen
+        assertTrue(dirs.stream().noneMatch(p -> p.endsWith("src_test")), dirs.toString());
+    }
 }

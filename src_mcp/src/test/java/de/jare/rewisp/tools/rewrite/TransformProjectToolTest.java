@@ -342,4 +342,369 @@ class TransformProjectToolTest {
         assertTrue(written.contains("keep"), written);
         mgr.remove(entry.name());
     }
+
+    @Test
+    void transform_externalYaml_stockRecipe_applies() throws Exception {
+        // Bugfix: stock OpenRewrite recipes in recipeYaml must resolve and run (not silent no-op)
+        Path file = srcDir.resolve("Calc.java");
+        Files.writeString(file, """
+            class Calc {
+                int compute() {
+                    return 1 + 1;
+                }
+            }
+            """);
+        ProjectEntry entry = loadProject();
+        String yaml = """
+            type: specs.openrewrite.org/v1beta/recipe
+            name: demo.Rename
+            displayName: Rename compute
+            recipeList:
+              - org.openrewrite.java.ChangeMethodName:
+                  methodPattern: Calc#compute(..)
+                  newMethodName: calculate
+            """;
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("recipeYaml", yaml);
+        args.put("dryRun", false);
+        CallToolResult result = tool.handle(null, req(args));
+        assertFalse(result.isError(), text(result));
+        String written = Files.readString(file);
+        assertTrue(written.contains("calculate()"), written);
+        mgr.remove(entry.name());
+    }
+
+    @Test
+    void transform_externalYaml_unknownRecipe_failsHardNotSilent() throws Exception {
+        // Bugfix: unresolvable recipeList names were silently dropped by initialize()
+        // (e.g. org.openrewrite.java.ChangeLiteral is only a visitor since OR 8.90.x)
+        Files.writeString(srcDir.resolve("Calc.java"), "class Calc {}\n");
+        ProjectEntry entry = loadProject();
+        String yaml = """
+            type: specs.openrewrite.org/v1beta/recipe
+            name: demo.Broken
+            displayName: Broken
+            recipeList:
+              - org.openrewrite.java.ChangeLiteral:
+                  oldLiteral: 1
+                  newLiteral: 2
+            """;
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("recipeYaml", yaml);
+        args.put("dryRun", false);
+        CallToolResult result = tool.handle(null, req(args));
+        assertTrue(result.isError(), text(result));
+        assertTrue(text(result).contains("INVALID_PARAMS"), text(result));
+        assertTrue(text(result).contains("org.openrewrite.java.ChangeLiteral"), text(result));
+        mgr.remove(entry.name());
+    }
+
+    @Test
+    void transform_recipeId_missingScope_rejectedNotSilent() throws Exception {
+        // Bugfix: scope is a required mode string for remove-member/rename-symbol
+        Files.writeString(srcDir.resolve("Calc.java"), "class Calc { int f() { return 1; } }\n");
+        ProjectEntry entry = loadProject();
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("recipeId", "remove-member");
+        args.put("parameters", Map.of("className", "Calc", "memberName", "f"));
+        args.put("dryRun", false);
+        CallToolResult result = tool.handle(null, req(args));
+        assertTrue(result.isError(), text(result));
+        assertTrue(text(result).contains("INVALID_PARAMS"), text(result));
+        assertTrue(text(result).contains("scope"), text(result));
+        mgr.remove(entry.name());
+    }
+
+    @Test
+    void listRecipes_documentsScopeAndPatternParams() {
+        CallToolResult result = listTool.handle(null, new CallToolRequest("list_recipes", Map.of()));
+        assertFalse(result.isError());
+        String out = text(result);
+        assertTrue(out.contains("scope:** required mode string"), out);
+        assertTrue(out.contains("pattern:** optional OpenRewrite MethodMatcher"), out);
+    }
+
+    @Test
+    void transform_replaceMethodBody_preservesCommentIndentation() throws Exception {
+        Path file = srcDir.resolve("Calc.java");
+        Files.writeString(file, """
+            class Calc {
+                int compute() {
+                    return 1 + 1;
+                }
+            }
+            """);
+        ProjectEntry entry = loadProject();
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("recipeId", "replace-method-body");
+        args.put("parameters", Map.of("className", "Calc", "methodName", "compute",
+                "newBody", "// compute the result\nint r = 1 + 1;\nreturn r;"));
+        args.put("dryRun", false);
+        CallToolResult result = tool.handle(null, req(args));
+        assertFalse(result.isError(), text(result));
+        String written = Files.readString(file);
+        System.out.println("### WRITTEN:\n" + written);
+        assertTrue(written.contains("    // compute the result"), written);
+        mgr.remove(entry.name());
+    }
+
+    @Test
+    void transform_addFieldWithIndex_insertsAtPosition() throws Exception {
+        Path file = srcDir.resolve("Cfg.java");
+        Files.writeString(file, """
+            class Cfg {
+                int a;
+                int b;
+            }
+            """);
+        ProjectEntry entry = loadProject();
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("recipeId", "add-field");
+        args.put("parameters", Map.of("className", "Cfg", "fieldName", "first",
+                "type", "int", "modifiers", "private", "index", "0"));
+        args.put("dryRun", false);
+        CallToolResult result = tool.handle(null, req(args));
+        assertFalse(result.isError(), text(result));
+        String written = Files.readString(file);
+        System.out.println("### ADD-INDEX:\n" + written);
+        assertTrue(written.indexOf("first") < written.indexOf("int a"), written);
+        mgr.remove(entry.name());
+    }
+
+    @Test
+    void transform_removeMemberField_transfersJavadocToNextMember() throws Exception {
+        Path file = srcDir.resolve("Doc.java");
+        Files.writeString(file, """
+            class Doc {
+                /** The old field. */
+                int old;
+                int next;
+            }
+            """);
+        ProjectEntry entry = loadProject();
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("recipeId", "remove-member");
+        args.put("parameters", Map.of("scope", "field", "className", "Doc", "memberName", "old"));
+        args.put("dryRun", false);
+        CallToolResult result = tool.handle(null, req(args));
+        assertFalse(result.isError(), text(result));
+        String written = Files.readString(file);
+        System.out.println("### REMOVE-JAVADOC:\n" + written);
+        assertFalse(written.contains("int old"), written);
+        assertTrue(written.contains("/** The old field. */"), written);
+        assertTrue(written.indexOf("/** The old field. */") < written.indexOf("int next"), written);
+        mgr.remove(entry.name());
+    }
+
+    @Test
+    void transform_externalYaml_replaceMethodBodyWithBodyParam_failsHard_notSilentEmpty() throws Exception {
+        // Bugfix: 'body' ist kein Alias für 'newBody' — früher wurde der Body silent geleert
+        Path file = srcDir.resolve("Calc.java");
+        Files.writeString(file, """
+            class Calc {
+                int compute() {
+                    return 1 + 1;
+                }
+            }
+            """);
+        ProjectEntry entry = loadProject();
+        String yaml = """
+            type: specs.openrewrite.org/v1beta/recipe
+            name: demo.ReplaceBody
+            displayName: Replace body
+            recipeList:
+              - de.jare.rewisp.rewrite.recipes.ReplaceMethodBodyRecipe:
+                  className: Calc
+                  methodName: compute
+                  body: |
+                    return 42;
+            """;
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("recipeYaml", yaml);
+        args.put("dryRun", false);
+        CallToolResult result = tool.handle(null, req(args));
+        assertTrue(result.isError(), text(result));
+        assertTrue(text(result).contains("INVALID_PARAMS"), text(result));
+        assertTrue(text(result).contains("newBody"), text(result));
+        assertTrue(Files.readString(file).contains("return 1 + 1;"), "body must stay unchanged");
+        mgr.remove(entry.name());
+    }
+
+    @Test
+    void transform_replaceMethodBody_patternMatchesAnonymousInnerClass() throws Exception {
+        // Bugfix: Methoden in anonymen inneren Klassen (new X() { ... }) matchen jetzt
+        Path file = srcDir.resolve("Host.java");
+        Files.writeString(file, """
+            class Host {
+                Runnable r = new Runnable() {
+                    public void run() {
+                        System.out.println("old");
+                    }
+                };
+            }
+            """);
+        ProjectEntry entry = loadProject();
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("recipeId", "replace-method-body");
+        args.put("parameters", Map.of("pattern", "*#run(..)", "newBody", "System.out.println(\"new\");"));
+        args.put("dryRun", false);
+        CallToolResult result = tool.handle(null, req(args));
+        assertFalse(result.isError(), text(result));
+        assertTrue(Files.readString(file).contains("\"new\""), Files.readString(file));
+        mgr.remove(entry.name());
+    }
+
+    @Test
+    void transform_replaceMethodBody_classNameDollar1MatchesAnonymousInnerClass() throws Exception {
+        Path file = srcDir.resolve("Host2.java");
+        Files.writeString(file, """
+            class Host2 {
+                Runnable r = new Runnable() {
+                    public void run() {
+                        System.out.println("old");
+                    }
+                };
+            }
+            """);
+        ProjectEntry entry = loadProject();
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("recipeId", "replace-method-body");
+        args.put("parameters", Map.of("className", "Host2$1", "methodName", "run",
+                "newBody", "System.out.println(\"new\");"));
+        args.put("dryRun", false);
+        CallToolResult result = tool.handle(null, req(args));
+        assertFalse(result.isError(), text(result));
+        assertTrue(Files.readString(file).contains("\"new\""), Files.readString(file));
+        mgr.remove(entry.name());
+    }
+
+    @Test
+    void transform_replaceMethodBody_doesNotRemoveMethodsInOtherClasses() throws Exception {
+        Path tree = srcDir.resolve("JackEditTree.java");
+        Path cont = srcDir.resolve("JackEditTreeContainer.java");
+        Files.writeString(tree, """
+            class JackEditTree {
+                Object getModelCheckBox() { return null; }
+            }
+            """);
+        Files.writeString(cont, """
+            class JackEditTreeContainer {
+                Object getModelCheckBox() { return "old"; }
+                Object getDiffCheckBox() { return "old2"; }
+            }
+            """);
+        ProjectEntry entry = loadProject();
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("recipeId", "replace-method-body");
+        args.put("parameters", Map.of("className", "JackEditTreeContainer", "methodName", "getModelCheckBox",
+                "newBody", "return \"new\";"));
+        args.put("dryRun", false);
+        CallToolResult result = tool.handle(null, req(args));
+        assertFalse(result.isError(), text(result));
+        String c = Files.readString(cont);
+        String t = Files.readString(tree);
+        System.out.println("### CONTAINER:\n" + c + "\n### TREE:\n" + t);
+        assertTrue(c.contains("getModelCheckBox"), c);
+        assertTrue(c.contains("getDiffCheckBox"), c);
+        assertTrue(c.contains("return \"new\";"), c);
+        assertTrue(t.contains("getModelCheckBox"), t);
+        mgr.remove(entry.name());
+    }
+
+    @Test
+    void transform_externalYaml_replaceBody_keepsMethodDeclaration() throws Exception {
+        Files.createDirectories(srcDir.resolve("de/jare/tree/ui"));
+        Path cont = srcDir.resolve("de/jare/tree/ui/JackEditTreeContainer.java");
+        Path tree = srcDir.resolve("de/jare/tree/ui/JackEditTree.java");
+        Files.writeString(tree, "package de.jare.tree.ui;\nclass JackEditTree {\n    Object getModelCheckBox() { return null; }\n}\n");
+        Files.writeString(cont, "package de.jare.tree.ui;\nclass JackEditTreeContainer {\n    Object modelToggle;\n    Object getModelCheckBox() { return left(); }\n    Object getDiffCheckBox() { return left(); }\n    Object left() { return null; }\n}\n");
+        ProjectEntry entry = loadProject();
+        String yaml = """
+            type: specs.openrewrite.org/v1beta/recipe
+            name: demo.Replace
+            displayName: Replace
+            recipeList:
+              - de.jare.rewisp.rewrite.recipes.ReplaceMethodBodyRecipe:
+                  className: de.jare.tree.ui.JackEditTreeContainer
+                  methodName: getModelCheckBox
+                  newBody: |
+                    return modelToggle;
+            """;
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("recipeYaml", yaml);
+        args.put("dryRun", false);
+        CallToolResult result = tool.handle(null, req(args));
+        assertFalse(result.isError(), text(result));
+        String c = Files.readString(cont);
+        System.out.println("### CONTAINER AFTER:\n" + c);
+        assertTrue(c.contains("getModelCheckBox"), "Methode darf nicht entfernt werden:\n" + c);
+        assertTrue(c.contains("getDiffCheckBox"), c);
+        assertTrue(c.contains("return modelToggle;"), c);
+        mgr.remove(entry.name());
+    }
+
+    @Test
+    void transform_removeMember_patternPlusClassName_hitsOnlyThatClass() throws Exception {
+        // Bugfix: className schränkt den Pattern ein — sonst Wrong-Class-Hit auf gleichnamige Member
+        Path a = srcDir.resolve("A.java");
+        Path b = srcDir.resolve("B.java");
+        String body = """
+            class %s {
+                int obsolete() {
+                    return 0;
+                }
+            }
+            """;
+        Files.writeString(a, body.formatted("A"));
+        Files.writeString(b, body.formatted("B"));
+        ProjectEntry entry = loadProject();
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("recipeId", "remove-member");
+        args.put("parameters", Map.of("scope", "method", "className", "A", "pattern", "*#obsolete()"));
+        args.put("dryRun", false);
+        CallToolResult result = tool.handle(null, req(args));
+        assertFalse(result.isError(), text(result));
+        assertFalse(Files.readString(a).contains("obsolete"), Files.readString(a));
+        assertTrue(Files.readString(b).contains("obsolete"), "B darf nicht angefasst werden:\n" + Files.readString(b));
+        mgr.remove(entry.name());
+    }
+
+    @Test
+    void transform_replaceMethodBody_patternPlusClassName_hitsOnlyThatClass() throws Exception {
+        Path a = srcDir.resolve("A.java");
+        Path b = srcDir.resolve("B.java");
+        String body = """
+            class %s {
+                int run() {
+                    return 1;
+                }
+            }
+            """;
+        Files.writeString(a, body.formatted("A"));
+        Files.writeString(b, body.formatted("B"));
+        ProjectEntry entry = loadProject();
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("recipeId", "replace-method-body");
+        args.put("parameters", Map.of("className", "A", "pattern", "*#run(..)", "newBody", "return 42;"));
+        args.put("dryRun", false);
+        CallToolResult result = tool.handle(null, req(args));
+        assertFalse(result.isError(), text(result));
+        assertTrue(Files.readString(a).contains("return 42;"), Files.readString(a));
+        assertTrue(Files.readString(a).contains("int run()"), Files.readString(a));
+        assertTrue(Files.readString(b).contains("return 1;"), "B darf nicht angefasst werden:\n" + Files.readString(b));
+        mgr.remove(entry.name());
+    }
 }

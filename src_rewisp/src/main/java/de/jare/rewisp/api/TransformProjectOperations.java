@@ -83,11 +83,16 @@ final class TransformProjectOperations {
         if (request.recipeYaml() != null && !request.recipeYaml().isBlank()
                 || request.recipeFile() != null && !request.recipeFile().isBlank()) {
             Recipe recipe = loadExternalRecipe(entry, request);
+            String recipeLabel = request.recipeName() != null ? request.recipeName() : recipe.getName();
+            int childCount = recipe.getRecipeList() != null ? recipe.getRecipeList().size() : 0;
             edit = new RewriteEdit("external-yaml", Map.of(), scope, true, true, errorContext,
-                    "The external recipe produced no changes.",
-                    "Check the recipe YAML (recipeList) and recipeName.",
-                    "transform_project [external recipe"
-                            + (request.recipeName() != null ? ": " + request.recipeName() : "") + "]")
+                    "The external recipe '" + recipeLabel + "' produced no changes"
+                            + (scope.isEmpty() ? " (whole project)" : " on " + scope.size() + " scoped file(s)")
+                            + ".",
+                    "Recipe resolved with " + childCount + " recipeList entr"
+                            + (childCount == 1 ? "y" : "ies")
+                            + "; check the recipe body (preconditions, matchers), the scopeFiles, and the target file types.",
+                    "transform_project [external recipe: " + recipeLabel + "]")
                     .withExternalRecipe(recipe);
         } else {
             String recipeId = request.recipeId();
@@ -109,9 +114,20 @@ final class TransformProjectOperations {
                                 + ". Allowed: " + def.allowedParameters(), errorContext);
             }
             validatePatternParam(params.get("pattern"), errorContext);
+            // scope is an undocumented mode string for member recipes — without it they match
+            // nothing silently, so require it explicitly when the recipe allows it
+            if (def.allowedParameters().contains("scope") && !params.containsKey("scope")) {
+                throw new RewispException(ErrorType.INVALID_PARAMS,
+                        "Recipe '" + recipeId + "' requires the parameter 'scope' "
+                                + "(mode string: class|method|field, e.g. scope=method). "
+                                + "Without it the recipe silently matches nothing.", errorContext);
+            }
             edit = new RewriteEdit(recipeId, params, scope, true, true, errorContext,
-                    "The recipe '" + recipeId + "' produced no changes.",
-                    "Check the parameters (see list_recipes for allowedParameters).",
+                    "The recipe '" + recipeId + "' produced no changes"
+                            + (scope.isEmpty() ? " (whole project)" : " on " + scope.size() + " scoped file(s)")
+                            + (params.isEmpty() ? " with no parameters." : " with parameters " + params + "."),
+                    "Check the parameters (see list_recipes for allowedParameters), the 'pattern' "
+                            + "(MethodMatcher syntax), and the scopeFiles.",
                     "transform_project: " + recipeId + " [OpenRewrite]");
         }
 
@@ -187,6 +203,21 @@ final class TransformProjectOperations {
                         "Could not read recipeFile: " + e.getMessage(), Map.of("recipeFile", file.toString()));
             }
         }
+        // Hard-fail on recipeList/preconditions names that resolve to nothing: OpenRewrite drops
+        // them silently during load/initialize, which turns a typo (or a recipe class removed in
+        // the current OR version, e.g. org.openrewrite.java.ChangeLiteral since 8.90.x) into a
+        // silent zero-change run.
+        List<String> unresolved = unresolvedRecipeNames(yaml);
+        if (!unresolved.isEmpty()) {
+            throw new RewispException(ErrorType.INVALID_PARAMS,
+                    "Unknown recipe(s) in recipeList/preconditions: " + unresolved
+                            + ". Not resolvable on the server classpath (OpenRewrite + rewisp recipes). "
+                            + "Note: some recipe classes were removed in newer OpenRewrite versions "
+                            + "(e.g. org.openrewrite.java.ChangeLiteral is only a visitor since 8.90.x — "
+                            + "use org.openrewrite.java.ReplaceStringLiteralValue instead). "
+                            + "See list_recipes / the OpenRewrite docs for available names.",
+                    Map.of("unresolved", unresolved));
+        }
         try (InputStream in = new ByteArrayInputStream(yaml.getBytes(StandardCharsets.UTF_8))) {
             YamlResourceLoader loader = new YamlResourceLoader(in, URI.create("mem:///rewisp-external.yml"),
                     new Properties(), TransformProjectOperations.class.getClassLoader());
@@ -209,6 +240,18 @@ final class TransformProjectOperations {
                 }
             }
             initializeDeclarative(recipe);
+            // Recipe-Validierung (z.B. fehlendes newBody bei ReplaceMethodBodyRecipe — 'body' ist
+            // kein Alias) hart als INVALID_PARAMS, statt silent mit geleertem Body zu laufen
+            List<String> failures = recipe.validateAll().stream()
+                    .filter(org.openrewrite.Validated::isInvalid)
+                    .flatMap(v -> v.failures().stream())
+                    .map(f -> (f.getProperty() != null ? f.getProperty() + ": " : "") + f.getMessage())
+                    .toList();
+            if (!failures.isEmpty()) {
+                throw new RewispException(ErrorType.INVALID_PARAMS,
+                        "Recipe validation failed for '" + recipe.getName() + "': " + failures,
+                        Map.of("recipe", recipe.getName()));
+            }
             return recipe;
         } catch (RewispException e) {
             throw e;
@@ -221,11 +264,104 @@ final class TransformProjectOperations {
     /**
      * Declarative recipes from YAML hold their recipeList as uninitialized names; resolve them
      * against the server classpath (cached). Without this step the recipe would run as a no-op.
+     * Unresolvable recipeList names are a hard INVALID_PARAMS error: OpenRewrite silently drops
+     * them during initialize(), which would turn a typo (or a recipe class removed in the current
+     * OpenRewrite version, e.g. org.openrewrite.java.ChangeLiteral since 8.90.x) into a silent
+     * zero-change run.
      */
     private static void initializeDeclarative(Recipe recipe) {
         if (recipe instanceof org.openrewrite.config.DeclarativeRecipe declarative) {
-            declarative.initialize(builtinRecipes()::get);
+            Map<String, Recipe> builtin = builtinRecipes();
+            List<String> unresolved = new ArrayList<>();
+            declarative.initialize(name -> {
+                Recipe r = builtin.get(name);
+                if (r == null) {
+                    r = loadRecipeClass(name);
+                }
+                if (r == null) {
+                    unresolved.add(name);
+                }
+                return r;
+            });
+            if (!unresolved.isEmpty()) {
+                throw new RewispException(ErrorType.INVALID_PARAMS,
+                        "Unknown recipe(s) in recipeList: " + unresolved
+                                + ". Not resolvable on the server classpath (OpenRewrite + rewisp recipes). "
+                                + "Note: some recipe classes were removed in newer OpenRewrite versions "
+                                + "(e.g. org.openrewrite.java.ChangeLiteral is only a visitor since 8.90.x — "
+                                + "use org.openrewrite.java.ReplaceStringLiteralValue instead). "
+                                + "See list_recipes / the OpenRewrite docs for available names.",
+                        Map.of("unresolved", unresolved));
+            }
         }
+    }
+
+    /**
+     * All recipe names referenced in {@code recipeList} / {@code preconditions} of a declarative
+     * YAML (including nested declarative recipes) that resolve to no server-side Recipe.
+     */
+    private static List<String> unresolvedRecipeNames(String yaml) {
+        Object root;
+        try {
+            root = new org.yaml.snakeyaml.Yaml().load(yaml);
+        } catch (RuntimeException e) {
+            return List.of(); // parse error is reported by the YamlResourceLoader below
+        }
+        Map<String, Recipe> builtin = builtinRecipes();
+        List<String> unresolved = new ArrayList<>();
+        collectUnresolved(root, builtin, unresolved);
+        return unresolved;
+    }
+
+    private static void collectUnresolved(Object node, Map<String, Recipe> builtin, List<String> unresolved) {
+        if (node instanceof Map<?, ?> map) {
+            for (String key : List.of("recipeList", "preconditions")) {
+                if (map.get(key) instanceof List<?> list) {
+                    for (Object e : list) {
+                        if (e instanceof String name) {
+                            checkRecipeName(name, builtin, unresolved);
+                        } else if (e instanceof Map<?, ?> m) {
+                            for (Object k : m.keySet()) {
+                                if (k instanceof String name) {
+                                    checkRecipeName(name, builtin, unresolved);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            for (Object v : map.values()) {
+                if (v instanceof Map || v instanceof List) {
+                    collectUnresolved(v, builtin, unresolved);
+                }
+            }
+        } else if (node instanceof List<?> list) {
+            for (Object e : list) {
+                collectUnresolved(e, builtin, unresolved);
+            }
+        }
+    }
+
+    private static void checkRecipeName(String name, Map<String, Recipe> builtin, List<String> unresolved) {
+        if (builtin.containsKey(name) || loadRecipeClass(name) != null) {
+            return;
+        }
+        if (!unresolved.contains(name)) {
+            unresolved.add(name);
+        }
+    }
+
+    /** Fallback for Recipe classes the classpath scan missed; null when not a no-arg Recipe class. */
+    private static Recipe loadRecipeClass(String className) {
+        try {
+            Class<?> c = Class.forName(className, false, TransformProjectOperations.class.getClassLoader());
+            if (Recipe.class.isAssignableFrom(c)) {
+                return (Recipe) c.getDeclaredConstructor().newInstance();
+            }
+        } catch (Throwable ignored) {
+            // not a loadable no-arg Recipe class
+        }
+        return null;
     }
 
     private static Map<String, Recipe> builtinRecipes() {

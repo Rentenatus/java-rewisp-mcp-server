@@ -15,6 +15,7 @@ import java.util.Set;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -83,6 +84,12 @@ public final class ProjectBuildHelpers {
                     launcher = new MavenLauncher(
                             realProjectDir.toAbsolutePath().toString(),
                             MavenLauncher.SOURCE_TYPE.APP_SOURCE);
+                    // Bugfix: MavenLauncher liest nur das rohe pom — custom <sourceDirectory>
+                    // und build-helper-maven-plugin add-source Roots fehlen sonst (PARSE_ERROR)
+                    for (Path extra : mavenExtraSourceDirs(realProjectDir)) {
+                        launcher.addInputResource(extra.toAbsolutePath().toString());
+                        LOG.info("MavenLauncher: extra source root {}", extra);
+                    }
                     launcher.getEnvironment().setCommentEnabled(true);
                     /* MavenLauncher resolves JDK classpath via ECJ bootclasspath detection;
                        calling applyJdkClasspath here would break it (see P36). */
@@ -359,14 +366,108 @@ public final class ProjectBuildHelpers {
     /**
      * The Java main source directories of a Maven project: {@code src/main/java} of the root project
      * and of every module (directory with its own {@code pom.xml}, up to depth 3) — the same
-     * classification as {@link #gradleSourceDirs(Path)} (AP-5.28). Test sources and build
-     * outputs are not included.
+     * classification as {@link #gradleSourceDirs(Path)} (AP-5.28) — plus every extra source root
+     * declared in a module pom via a custom {@code <sourceDirectory>} or
+     * {@code build-helper-maven-plugin} {@code add-source} (see {@link #mavenExtraSourceDirs(Path)}).
+     * Test sources and build outputs are not included.
      */
     public static List<Path> mavenSourceDirs(Path projectDir) {
         List<Path> result = new ArrayList<>();
         collectModuleSourceDirs(projectDir, projectDir, 0, result,
                 Set.of(ProjectLayout.POM_FILE), MAVEN_SKIPPED_DIRS);
+        for (Path extra : mavenExtraSourceDirs(projectDir)) {
+            if (!result.contains(extra)) result.add(extra);
+        }
         return result;
+    }
+
+    private static final Pattern POM_SOURCE_DIRECTORY =
+            Pattern.compile("<sourceDirectory>\\s*([^<]+?)\\s*</sourceDirectory>");
+    private static final Pattern POM_ADD_SOURCE =
+            Pattern.compile("<source>\\s*([^<]+?)\\s*</source>");
+    private static final Pattern POM_EXECUTION =
+            Pattern.compile("<execution>.*?</execution>", Pattern.DOTALL);
+
+    /**
+     * Extra source roots declared in the poms of a Maven project (root + modules up to depth 3):
+     * a custom {@code <build><sourceDirectory>} and every {@code <source>} of a
+     * {@code build-helper-maven-plugin} execution with goal {@code add-source}.
+     * {@code ${project.basedir}} / {@code ${basedir}} resolve to the module directory.
+     * {@code <testSourceDirectory>} and {@code add-test-source} are deliberately ignored.
+     */
+    public static List<Path> mavenExtraSourceDirs(Path projectDir) {
+        List<Path> pomDirs = new ArrayList<>();
+        collectPomDirs(projectDir, projectDir, 0, pomDirs);
+        List<Path> result = new ArrayList<>();
+        for (Path dir : pomDirs) {
+            for (Path extra : pomExtraSourceDirs(dir)) {
+                if (!result.contains(extra)) result.add(extra);
+            }
+        }
+        return result;
+    }
+
+    private static void collectPomDirs(Path root, Path dir, int depth, List<Path> out) {
+        if (Files.isRegularFile(dir.resolve(ProjectLayout.POM_FILE))) out.add(dir);
+        if (depth >= 3) return;
+        try (var children = Files.list(dir)) {
+            for (Path child : (Iterable<Path>) children.sorted()::iterator) {
+                String name = child.getFileName().toString();
+                if (Files.isDirectory(child) && !name.startsWith(".") && !MAVEN_SKIPPED_DIRS.contains(name)) {
+                    collectPomDirs(root, child, depth + 1, out);
+                }
+            }
+        } catch (IOException e) {
+            LOG.debug("Could not list {}: {}", dir, e.getMessage());
+        }
+    }
+
+    /** Extra source roots declared in a single module pom (empty when there is no pom). */
+    static List<Path> pomExtraSourceDirs(Path moduleDir) {
+        Path pom = moduleDir.resolve(ProjectLayout.POM_FILE);
+        if (!Files.isRegularFile(pom)) return List.of();
+        String xml;
+        try {
+            xml = Files.readString(pom, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            LOG.warn("pomExtraSourceDirs: cannot read {}: {}", pom, e.getMessage());
+            return List.of();
+        }
+        xml = XML_COMMENT.matcher(xml).replaceAll("");
+        List<Path> out = new ArrayList<>();
+        // custom main sourceDirectory ("<sourceDirectory>" matcht nicht "<testSourceDirectory>")
+        Matcher sd = POM_SOURCE_DIRECTORY.matcher(xml);
+        while (sd.find()) addResolvedSourceDir(moduleDir, sd.group(1), out);
+        // build-helper-maven-plugin: nur Executions mit goal add-source
+        int bh = xml.indexOf("build-helper-maven-plugin");
+        if (bh >= 0) {
+            int pluginEnd = xml.indexOf("</plugin>", bh);
+            String pluginBlock = pluginEnd > bh ? xml.substring(bh, pluginEnd) : xml.substring(bh);
+            Matcher exec = POM_EXECUTION.matcher(pluginBlock);
+            boolean anyAddSourceExecution = false;
+            while (exec.find()) {
+                String body = exec.group();
+                if (body.contains("<goal>add-source</goal>")) {
+                    anyAddSourceExecution = true;
+                    Matcher src = POM_ADD_SOURCE.matcher(body);
+                    while (src.find()) addResolvedSourceDir(moduleDir, src.group(1), out);
+                }
+            }
+            if (!anyAddSourceExecution && pluginBlock.contains("<goal>add-source</goal>")) {
+                Matcher src = POM_ADD_SOURCE.matcher(pluginBlock);
+                while (src.find()) addResolvedSourceDir(moduleDir, src.group(1), out);
+            }
+        }
+        return out;
+    }
+
+    private static void addResolvedSourceDir(Path moduleDir, String raw, List<Path> out) {
+        String basedir = moduleDir.toAbsolutePath().normalize().toString();
+        String v = raw.replace("${project.basedir}", basedir).replace("${basedir}", basedir);
+        Path p = Paths.get(v);
+        if (!p.isAbsolute()) p = moduleDir.resolve(v);
+        p = p.normalize();
+        if (Files.isDirectory(p) && !out.contains(p)) out.add(p);
     }
 
     private static void collectModuleSourceDirs(Path root, Path dir, int depth, List<Path> out,

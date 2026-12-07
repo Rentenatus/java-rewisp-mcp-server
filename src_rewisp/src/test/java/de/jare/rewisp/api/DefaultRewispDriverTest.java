@@ -245,12 +245,13 @@ class DefaultRewispDriverTest {
         assertTrue(dirty.external());
         assertTrue(dirty.changed().stream().anyMatch(s -> s.endsWith("Main.java")), dirty.changed().toString());
 
-        var reloaded = driver.reloadProjects("demo", false);
+        var reloaded = driver.reloadProjects("demo", false).projects();
         assertEquals(1, reloaded.size());
         assertFalse(driver.checkDirty("demo").external(), "reload adopts the on-disk state");
         assertEquals("DOMAIN_ERROR",
-                assertThrows(RewispException.class, () -> driver.reloadProjects(null, false)).code());
-        assertTrue(driver.reloadProjects(null, true).isEmpty(), "nothing expired");
+                assertThrows(RewispException.class, () -> driver.reloadProjects(null, false).projects())
+                .code());
+        assertTrue(driver.reloadProjects(null, true).projects().isEmpty(), "nothing expired");
     }
 
     @Test
@@ -627,5 +628,18 @@ class DefaultRewispDriverTest {
         var added = editing.addClass(new RewispDriver.AddClassRequest("demo", "p", "Colors", null, null,
                 "public static final char[] ALL = {'R', 'G'};\nstatic int X = 1;", null, false));
         assertTrue(Files.readString(added.file()).contains("char[] ALL"));
+    }
+
+    @Test
+    void reloadRollsBackOpenTransaction() throws Exception {
+        // Bugfix: offene TX überlebt reload nicht mehr — nächstes begin_transaction klappt
+        var em = new de.jare.rewisp.edit.EditManager(Files.createTempDirectory("rewisp-bk"));
+        var tx = new DefaultRewispDriver(manager, em);
+        tx.beginTransaction();
+        var result = tx.reloadProjects("demo", false);
+        assertTrue(result.transactionRolledBack(), "reload must roll back the open transaction");
+        assertEquals(1, result.projects().size());
+        tx.beginTransaction(); // must NOT throw DOMAIN_ERROR "already active"
+        tx.rollbackTransaction();
     }
 }
