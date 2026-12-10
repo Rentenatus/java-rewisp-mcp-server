@@ -71,7 +71,7 @@ final class EditLineOperations {
                 && state != null && state.snapshot() != null) {
             var snap = EditManager.snapshotEntry(state.snapshot().files(), root, file);
             if (snap != null && !snap.deleted() && snap.content() != null) {
-                String diskNorm = LineEndings.normalizeForMatch(Files.readString(file));
+                String diskNorm = LineEndings.readNormalized(file);
                 String snapNorm = LineEndings.normalizeForMatch(snap.content());
                 if (!diskNorm.equals(snapNorm)) {
                     String currentFp = de.jare.rewisp.edit.FingerprintValidator.currentFingerprint(entry, file);
