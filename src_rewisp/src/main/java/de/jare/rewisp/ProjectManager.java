@@ -311,7 +311,6 @@ public class ProjectManager {
             discardFailedLoad(old, name, projectDir, sourceToAnalyze, delomboked);
             throw e; // fachlichen Fehlercode (z.B. SECURITY_ERROR) nicht in PARSE_ERROR umdeuten
         } catch (Exception e) {
-            e.printStackTrace(System.out);
             discardFailedLoad(old, name, projectDir, sourceToAnalyze, delomboked);
             throw new ProjectLoadException(ErrorType.PARSE_ERROR, "Failed to parse project: " + e.getMessage());
         }
