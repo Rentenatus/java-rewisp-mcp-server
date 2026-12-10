@@ -642,4 +642,20 @@ class DefaultRewispDriverTest {
         tx.beginTransaction(); // must NOT throw DOMAIN_ERROR "already active"
         tx.rollbackTransaction();
     }
+
+    @Test
+    void loadWithIncludeTests_loadsTestClasses() throws Exception {
+        // F4: includeTests=true -> Testklassen sind im Modell (get_file_content/edit_line etc.)
+        Files.createDirectories(tempDir.resolve("src/test/java/p"));
+        Files.writeString(tempDir.resolve("src/test/java/p/MainTest.java"),
+                "package p;\n\nclass MainTest {\n    void t() {}\n}\n");
+        var withoutTests = driver.loadProject(
+                new RewispDriver.LoadRequest(tempDir.toString(), "demo-plain", null, false, null, false));
+        var withTests = driver.loadProject(
+                new RewispDriver.LoadRequest(tempDir.toString(), "demo-tests", null, false, null, true));
+        int plainTypes = withoutTests.types();
+        int testTypes = withTests.types();
+        assertTrue(testTypes == plainTypes + 1,
+                "with includeTests one more type (MainTest) expected: plain=" + plainTypes + " tests=" + testTypes);
+    }
 }

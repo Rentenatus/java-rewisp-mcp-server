@@ -97,6 +97,8 @@ public class ProjectManager {
     public static final long DEFAULT_EXPIRY_MINUTES = 60;
     public static final String DEFAULT_EXPIRY_PROPERTY = "project.defaultExpiryMinutes";
     private final Object loadLock = new Object();
+    /** includeTests-Flag pro Projektname, damit reload() es beibehält. */
+    private final java.util.Map<String, Boolean> includeTestsByProject = new java.util.concurrent.ConcurrentHashMap<>();
     private volatile java.time.Duration evictionGrace =
             java.time.Duration.ofMinutes(Long.getLong("project.evictionGraceMinutes", 5L));
 
@@ -139,15 +141,25 @@ public class ProjectManager {
      */
     public ProjectEntry load(String source, String alias, Instant expiryDate, boolean autoDelombok,
                              Boolean editableOverride) throws ProjectLoadException {
+        return load(source, alias, expiryDate, autoDelombok, editableOverride, null);
+    }
+
+    /**
+     * Loads a Java project; {@code includeTests=true} additionally loads the test source roots
+     * (Maven testSourceDirectory / add-test-source, Gradle src/test/java, RAW test dirs), so edit
+     * tools also work on test classes. Remembered for reloads of this project.
+     */
+    public ProjectEntry load(String source, String alias, Instant expiryDate, boolean autoDelombok,
+                             Boolean editableOverride, Boolean includeTests) throws ProjectLoadException {
         // Laden ist selten und schwer: ein Load nach dem anderen (kein Zusammenspiel von Registry,
         // Rewrite-Zustand und Watcher, das halb aufgebaut ist, wenn ein zweiter Load dazwischenkommt)
         synchronized (loadLock) {
-            return loadLocked(source, alias, expiryDate, autoDelombok, editableOverride);
+            return loadLocked(source, alias, expiryDate, autoDelombok, editableOverride, includeTests);
         }
     }
 
     private ProjectEntry loadLocked(String source, String alias, Instant expiryDate, boolean autoDelombok,
-                                    Boolean editableOverride) throws ProjectLoadException {
+                                    Boolean editableOverride, Boolean includeTests) throws ProjectLoadException {
         markExpired();
 
         if (expiryDate == null) {
@@ -239,6 +251,14 @@ public class ProjectManager {
             } else {
                 launcher = createLauncher(sourceToAnalyze, buildInfo);
             }
+            // includeTests: Test-Source-Roots als zusätzliche Inputs — das Modell (und damit
+            // Snapshot + Edit-Tools) umfasst dann auch Testklassen
+            if (Boolean.TRUE.equals(includeTests)) {
+                for (Path testDir : ProjectBuildHelpers.testSourceDirs(sourceToAnalyze, buildInfo)) {
+                    launcher.addInputResource(testDir.toAbsolutePath().normalize().toString());
+                    LOG.info("includeTests: test source root {}", testDir);
+                }
+            }
             // Bei Reload bewusst ohne den alten Build-Kontext (er wird mit dem alten Eintrag verworfen)
             ProjectBuildHelpers.enrichClasspathFromBuild(launcher, old == null ? buildContexts.cached(name) : null);
             ProjectBuildHelpers.applySourceEncoding(launcher, sourceToAnalyze);
@@ -271,6 +291,7 @@ public class ProjectManager {
                 }
             }
             registry.put(entry);
+            if (includeTests != null) includeTestsByProject.put(entry.name(), includeTests);
             ProjectState state = rewriteState.captureInitial(entry, buildInfo, spoonSourceDirs);
 
             if (changeTracker != null && workspaceWatcher != null && workspaceRegistry != null) {
@@ -290,6 +311,7 @@ public class ProjectManager {
             discardFailedLoad(old, name, projectDir, sourceToAnalyze, delomboked);
             throw e; // fachlichen Fehlercode (z.B. SECURITY_ERROR) nicht in PARSE_ERROR umdeuten
         } catch (Exception e) {
+            e.printStackTrace(System.out);
             discardFailedLoad(old, name, projectDir, sourceToAnalyze, delomboked);
             throw new ProjectLoadException(ErrorType.PARSE_ERROR, "Failed to parse project: " + e.getMessage());
         }
@@ -304,7 +326,7 @@ public class ProjectManager {
             throw new ProjectLoadException(ErrorType.NOT_FOUND,
                 "No project found with name or alias '" + nameOrAlias + "'. Call load_java_project first.");
         }
-        return load(old.originalSource(), old.alias(), null, old.delomboked(), old.editable());
+        return load(old.originalSource(), old.alias(), null, old.delomboked(), old.editable(), includeTestsByProject.get(old.name()));
     }
 
     /**
@@ -314,7 +336,7 @@ public class ProjectManager {
         List<ProjectEntry> reloaded = new ArrayList<>();
         for (var entry : registry.snapshotOfEntries()) {
             if (entry.expired()) {
-                reloaded.add(load(entry.originalSource(), entry.alias(), null, entry.delomboked(), entry.editable()));
+                reloaded.add(load(entry.originalSource(), entry.alias(), null, entry.delomboked(), entry.editable(), includeTestsByProject.get(entry.name())));
             }
         }
         return reloaded;
@@ -328,6 +350,7 @@ public class ProjectManager {
         ProjectEntry entry = found != null ? registry.removeByName(found.name()) : null;
         if (entry != null) {
             rewriteState.remove(entry.name());
+            includeTestsByProject.remove(entry.name());
             buildContexts.invalidate(entry.name());
             cleanup(entry);
             LOG.info("Unloaded project '{}'", nameOrAlias);
@@ -379,18 +402,18 @@ public class ProjectManager {
      */
     private void discardFailedLoad(ProjectEntry old, String name, Path projectDir, Path sourceToAnalyze,
                                    boolean delomboked) {
-            // Verzeichnisse, die der (erhalten gebliebene) alte Eintrag noch nutzt, nicht anfassen
-            boolean usedByOld = old != null
-                    && (isSameDir(old.projectDir(), sourceToAnalyze) || isSameDir(old.originalProjectDir(), projectDir));
-            if (!usedByOld) {
-                if (delomboked) {
-                    lombokDelomboker.cleanup(sourceToAnalyze);
-                }
-                projectLoader.cleanup(projectDir);
-            }
-            if (old == null && workspaceRegistry != null) {
-                workspaceRegistry.unregister(name); // fehlgeschlagenes Laden hinterlaesst keine Registrierung
-            }
+            // Verzeichnisse, die der (erhalten gebliebene) alte Eintrag noch nutzt, nicht anfassen
+            boolean usedByOld = old != null
+                    && (isSameDir(old.projectDir(), sourceToAnalyze) || isSameDir(old.originalProjectDir(), projectDir));
+            if (!usedByOld) {
+                if (delomboked) {
+                    lombokDelomboker.cleanup(sourceToAnalyze);
+                }
+                projectLoader.cleanup(projectDir);
+            }
+            if (old == null && workspaceRegistry != null) {
+                workspaceRegistry.unregister(name); // fehlgeschlagenes Laden hinterlaesst keine Registrierung
+            }
 
     }
 

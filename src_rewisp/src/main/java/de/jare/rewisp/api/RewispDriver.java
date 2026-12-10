@@ -297,9 +297,13 @@ public interface RewispDriver {
      * @param delombok {@code true} (default): detect Lombok and delombok
      * @param editable {@code null}: default (editable); {@code false}: read-only
      */
-    record LoadRequest(String source, String alias, Instant expiry, boolean delombok, Boolean editable) {
+    record LoadRequest(String source, String alias, Instant expiry, boolean delombok, Boolean editable,
+                       Boolean includeTests) {
+        public LoadRequest(String source, String alias, Instant expiry, boolean delombok, Boolean editable) {
+            this(source, alias, expiry, delombok, editable, null);
+        }
         public static LoadRequest of(String source) {
-            return new LoadRequest(source, null, null, true, null);
+            return new LoadRequest(source, null, null, true, null, null);
         }
     }
 

@@ -73,7 +73,7 @@ public class DefaultRewispDriver implements RewispDriver {
         ProjectLock.lock();
         try {
             entry = manager.load(request.source(), request.alias(), request.expiry(), request.delombok(),
-                    request.editable());
+                    request.editable(), request.includeTests());
         } catch (ProjectLoadException e) {
             throw new RewispException(e.getType(), e.getMessage());
         } finally {

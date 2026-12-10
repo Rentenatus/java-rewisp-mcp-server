@@ -131,4 +131,34 @@ class MavenSourceDirsTest {
         // Testquellen bleiben ausgeschlossen
         assertTrue(dirs.stream().noneMatch(p -> p.endsWith("src_test")), dirs.toString());
     }
+
+    @Test
+    void testSourceDirs_wjjLayout_customSourceDirectoryAndTestDir(@TempDir Path tmp) throws Exception {
+        // wjj-Layout: <sourceDirectory>src</sourceDirectory> + <testSourceDirectory>test</testSourceDirectory>
+        Path dir = tmp.resolve("wjj-like");
+        Files.createDirectories(dir);
+        Files.writeString(dir.resolve("pom.xml"), "<project><build>"
+                + "<sourceDirectory>src</sourceDirectory><testSourceDirectory>test</testSourceDirectory>"
+                + "</build></project>\n");
+        Files.createDirectories(dir.resolve("src/p"));
+        Files.createDirectories(dir.resolve("test/p"));
+
+        List<Path> dirs = ProjectBuildHelpers.testSourceDirs(dir,
+                new BuildDetector.BuildInfo(BuildDetector.BuildType.MAVEN, "maven", dir, List.of()));
+
+        assertEquals(List.of(dir.resolve("test")), dirs, dirs.toString());
+    }
+
+    @Test
+    void testSourceDirs_mavenDefault_srcTestJava(@TempDir Path tmp) throws Exception {
+        Path dir = tmp.resolve("maven-default");
+        Files.createDirectories(dir);
+        Files.writeString(dir.resolve("pom.xml"), "<project/>\n");
+        Files.createDirectories(dir.resolve("src/test/java/p"));
+
+        List<Path> dirs = ProjectBuildHelpers.testSourceDirs(dir,
+                new BuildDetector.BuildInfo(BuildDetector.BuildType.MAVEN, "maven", dir, List.of()));
+
+        assertEquals(List.of(dir.resolve("src/test/java")), dirs, dirs.toString());
+    }
 }
