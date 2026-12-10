@@ -12,6 +12,16 @@ Conventions:
 
 ## Unreleased
 
+### 2026-12-10 — 4 Findings aus docs/bugs/ behoben
+
+- **edit_line Snapshot-Lookup bei absoluten Pfaden (DR:L-20…L-24):** Snapshot-Keys sind projekt-root-relativ; `EditManager.snapshotKey()` kanonisiert jetzt beide Seiten (inkl. 8.3-Kurzpfaden) und `snapshotEntry()`/`fileExistsInSnapshot()`/`getFileContentFromSnapshot()` haben root-bewusste Overloads — absolute und relative Pfade matchen gleichermaßen. Fix `14b7ccd`.
+- **edit_line ohne Stale-Schutz (fail-closed):** Platte != Snapshot → `DOMAIN_ERROR` mit `currentFingerprint` + Refresh-Hinweis; mit passendem `expectedFingerprint` wird frisch von Platte gelesen. Encoding-sicher via `LineEndings.readNormalized` (`dd2c49d`). Fix `14b7ccd`.
+- **remove_member scope defaultete auf "method":** `scope=null` wird jetzt aus dem Spoon-Modell auto-erkannt (Feld ohne gleichnamige Methode → `field`); `MEMBER_NOT_FOUND` nennt die vorhandene andere Member-Art (`use scope=...`). Fix `e060e43`.
+- **Testklassen nicht geladen:** `load_java_project(includeTests: true)` (default false, reload-stabil) lädt Test-Source-Roots: Maven `<testSourceDirectory>`/add-test-source, wjj-Sibling `test/`, Gradle `src/test/java`, RAW `test`/`src_test`. Fix `8cbd6d6`.
+
+Tests: EditLineToolTest 13/13, Latin1EditTest 3/3, RemoveMemberToolTest 17/17, MavenSourceDirsTest 7/7, DefaultRewispDriverTest 31/31; Full-Build 410 grün.
+
+
 ### 2026-12-06 — ReplaceMethodBodyRecipe: Wildcard-Pattern traf falsche Klassen (HIGH)
 
 - **className schränkt `pattern` ein:** Im Pattern-Modus wurde `className` komplett ignoriert — ein Wildcard-Pattern wie `*#getModelCheckBox(..)` traf gleichnamige Member in ALLEN Klassen (u. a. package-private Getter in `JackEditTreeContainer` statt nur in `JackEditTree`). `ReplaceMethodBodyRecipe` und `RemoveMemberRecipe` verlangen jetzt bei gesetztem `className` zusätzlich den Klassen-Match (inkl. anonymer Klassen via `Outer$N`). Fix `537df60`.
@@ -427,3 +437,10 @@ left empty — new reports go there again, resolved ones are archived here.
 ## Archive — resolved live bugs 2026-12-06 (4th batch, report from docs/bugs/)
 
 - `replace-method-body-deleted-package-private-getters.md` (HIGH) → fixed `537df60`: `className` now also constrains `pattern` mode in `ReplaceMethodBodyRecipe`/`RemoveMemberRecipe` (no more wildcard hits on same-named members in other classes); template substitution verifies the method declaration survives, so a body replace can never delete the method.
+
+## Archive — resolved findings 2026-12-10 (4 reports from docs/bugs/)
+
+- `2026-12-10-edit-line-snapshot-lookup-absolute-vs-relative-keys.md` → fixed `14b7ccd`: canonicalized, root-aware snapshot keys (absolute and relative paths both match).
+- `2026-12-10-edit-line-stale-line-numbers.md` → fixed `14b7ccd` (+ `dd2c49d`): fail-closed on stale snapshot with current fingerprint; fresh read from disk when expectedFingerprint matches.
+- `2026-12-10-remove-member-scope-defaults-to-method.md` → fixed `e060e43`: scope auto-detected from the Spoon model; MEMBER_NOT_FOUND hints at the other member kind.
+- `2026-12-10-test-classes-not-loaded.md` → fixed `8cbd6d6`: `includeTests=true` on load adds test source roots (Maven testSourceDirectory/add-test-source, wjj `test/`, Gradle/RAW), remembered across reloads.
