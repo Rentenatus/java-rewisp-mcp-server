@@ -48,7 +48,7 @@ final class RemoveMemberOperations {
             ProjectEntry entry, RemoveMemberRequest request) throws IOException {
         String className = request.className();
         String memberName = request.memberName();
-        String scope = request.scope() == null ? "method" : request.scope();
+        String scope = request.scope(); // null = auto-detect aus dem Modell (siehe unten)
         String signature = request.signature();
         // N105: a typo in mode ("haerd") must not silently become "safe" — reject unknown values
         if (request.mode() != null && !"safe".equals(request.mode()) && !"hard".equals(request.mode())) {
@@ -65,6 +65,13 @@ final class RemoveMemberOperations {
 
         // ========== PHASE 1: SPOON PRE-ANALYSIS (read-only) ==========
         CtType<?> targetType = EditSupport.requireType(entry, className);
+
+        // scope null = auto-erkenne anhand des Modells: Feld ohne gleichnamige Methode -> "field"
+        if (scope == null) {
+            boolean hasField = targetType.getFields().stream().anyMatch(f -> f.getSimpleName().equals(memberName));
+            boolean hasMethod = targetType.getMethods().stream().anyMatch(m -> m.getSimpleName().equals(memberName));
+            scope = hasField && !hasMethod ? "field" : "method";
+        }
 
         Path targetFile = EditSupport.sourceFile(targetType);
         if (targetFile == null) {
@@ -145,8 +152,10 @@ final class RemoveMemberOperations {
                     .filter(m -> m.getSimpleName().equals(memberName))
                     .collect(Collectors.toList());
             if (matching.isEmpty()) {
+                boolean fieldExists = targetType.getFields().stream().anyMatch(f -> f.getSimpleName().equals(memberName));
                 return new String[]{ErrorType.MEMBER_NOT_FOUND.name(),
-                        "Method '" + memberName + "' not found in " + targetType.getQualifiedName()};
+                        "Method '" + memberName + "' not found in " + targetType.getQualifiedName()
+                        + (fieldExists ? " — but a field '" + memberName + "' exists; use scope=\"field\"" : "")};
             }
             if (signature != null && !signature.isBlank()) {
                 List<String> sigParams = SourceCodeUtils.splitTopLevelCommas(signature);
@@ -165,8 +174,10 @@ final class RemoveMemberOperations {
             boolean found = targetType.getFields().stream()
                     .anyMatch(f -> f.getSimpleName().equals(memberName));
             if (!found) {
+                boolean methodExists = targetType.getMethods().stream().anyMatch(m -> m.getSimpleName().equals(memberName));
                 return new String[]{ErrorType.MEMBER_NOT_FOUND.name(),
-                        "Field '" + memberName + "' not found in " + targetType.getQualifiedName()};
+                        "Field '" + memberName + "' not found in " + targetType.getQualifiedName()
+                        + (methodExists ? " — but a method '" + memberName + "' exists; use scope=\"method\"" : "")};
             }
         }
         return null;

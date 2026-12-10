@@ -298,4 +298,50 @@ class RemoveMemberToolTest {
         assertFalse(tool == null);
         assertTrue(tool.toolName().equals("remove_member"));
     }
+
+    @Test
+    void scopeOmitted_autoDetectsField() throws Exception {
+        // F3: ohne scope wird ein Feld als solches erkannt (nicht MEMBER_NOT_FOUND "Method ...")
+        Path file = srcDir.resolve("Cfg2.java");
+        Files.writeString(file, "class Cfg2 {\n  int fieldTypeNodeIndex = 3;\n}\n");
+        ProjectEntry entry = mgr.load(srcDir.toString(), null, null, true, true);
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("className", "Cfg2");
+        args.put("memberName", "fieldTypeNodeIndex");
+        args.put("mode", "safe");
+        CallToolResult result = tool.handle(null, new CallToolRequest("remove_member", args));
+        assertFalse(result.isError(), result.content().toString());
+        assertFalse(Files.readString(file).contains("fieldTypeNodeIndex"), Files.readString(file));
+        mgr.remove(entry.name());
+    }
+
+    @Test
+    void scopeOmitted_stillFindsMethod() throws Exception {
+        Path file = srcDir.resolve("X2.java");
+        Files.writeString(file, "class X2 {\n  void unused() {}\n}\n");
+        ProjectEntry entry = mgr.load(srcDir.toString(), null, null, true, true);
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("className", "X2");
+        args.put("memberName", "unused");
+        args.put("mode", "safe");
+        CallToolResult result = tool.handle(null, new CallToolRequest("remove_member", args));
+        assertFalse(result.isError(), result.content().toString());
+        assertFalse(Files.readString(file).contains("unused"), Files.readString(file));
+        mgr.remove(entry.name());
+    }
+
+    @Test
+    void memberNotFound_hintsAtOtherKind() throws Exception {
+        // explizites scope=method, aber nur ein Feld existiert -> Hinweis auf scope="field"
+        Path file = srcDir.resolve("Cfg3.java");
+        Files.writeString(file, "class Cfg3 {\n  int onlyField = 1;\n}\n");
+        ProjectEntry entry = mgr.load(srcDir.toString(), null, null, true, true);
+        CallToolResult result = tool.handle(null, req(entry.name(), "Cfg3", "onlyField", "method", "safe"));
+        assertTrue(result.isError(), result.content().toString());
+        assertTrue(result.content().toString().contains("MEMBER_NOT_FOUND"), result.content().toString());
+        assertTrue(result.content().toString().contains("use scope="), result.content().toString());
+        mgr.remove(entry.name());
+    }
 }

@@ -72,7 +72,7 @@ public class RemoveMemberTool extends BaseEditTool {
             "name", Map.of("type", "string", "description", "Project name or alias"),
             "className", Map.of("type", "string", "description", "Fully qualified class name"),
             "memberName", Map.of("type", "string", "description", "Method or field name to remove"),
-            "scope", Map.of("type", "string", "description", "'method' or 'field' (default: method)"),
+            "scope", Map.of("type", "string", "description", "'method' or 'field' (default: auto-detect — field when only a field with that name exists, otherwise method)"),
             "mode", Map.of("type", "string", "description", "'safe' (default) or 'hard'"),
             "signature", Map.of("type", "string", "description", "Comma-separated parameter types (e.g. 'int, String') to disambiguate overloaded methods"),
             "dryRun", Map.of("type", "boolean", "description", "If true, only preview the changes - no files are written")
