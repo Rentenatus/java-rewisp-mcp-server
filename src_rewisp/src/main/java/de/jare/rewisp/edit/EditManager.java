@@ -540,10 +540,55 @@ public class EditManager implements de.jare.rewisp.snapshot.TransactionOverlay {
      *
      * @return the content or {@code null} when the file is not in the snapshot
      */
+    /**
+     * Snapshot key for a file: absolute paths are relativized against the project root when
+     * possible, relative paths are normalized as-is. Snapshot keys are always relative to the
+     * project root, so an absolute path must be relativized before the lookup — otherwise the
+     * lookup silently misses (DR:L-20…L-24).
+     */
+    public static Path snapshotKey(Path root, Path file) {
+        if (file == null) return null;
+        Path n = file.normalize();
+        if (n.isAbsolute()) {
+            // beide Seiten kanonisieren (8.3-Kurznamen wie ADMINI~1 vs. Administrator)
+            Path cn = de.jare.rewisp.util.PathUtils.canonical(n);
+            if (root != null) {
+                Path cr = de.jare.rewisp.util.PathUtils.canonical(root);
+                if (cn.startsWith(cr)) return cr.relativize(cn);
+            }
+        }
+        return n;
+    }
+
+    /** The snapshot entry for {@code file}, trying the raw key and the root-relativized key. */
+    public static de.jare.rewisp.snapshot.FileSnapshot snapshotEntry(
+            Map<Path, de.jare.rewisp.snapshot.FileSnapshot> snapshotFiles, Path root, Path file) {
+        if (snapshotFiles == null || file == null) return null;
+        var f = snapshotFiles.get(file.normalize());
+        if (f == null) {
+            Path key = snapshotKey(root, file);
+            if (key != null && !key.equals(file.normalize())) f = snapshotFiles.get(key);
+        }
+        return f;
+    }
+
+    /**
+     * Checks whether a file is in the snapshot, accepting absolute (project-root-relative
+     * resolved) and relative paths alike.
+     */
+    public static boolean fileExistsInSnapshot(Map<Path, de.jare.rewisp.snapshot.FileSnapshot> snapshotFiles,
+                                               Path root, Path file) {
+        return snapshotEntry(snapshotFiles, root, file) != null;
+    }
+
+    /**
+     * Returns the file content from the snapshot, accepting absolute and relative paths alike.
+     *
+     * @return the content or {@code null} when the file is not in the snapshot
+     */
     public static String getFileContentFromSnapshot(Map<Path, de.jare.rewisp.snapshot.FileSnapshot> snapshotFiles,
-                                                    Path relativePath) {
-        if (snapshotFiles == null || relativePath == null) return null;
-        var file = snapshotFiles.get(relativePath.normalize());
-        return file != null ? file.content() : null;
+                                                    Path root, Path file) {
+        var f = snapshotEntry(snapshotFiles, root, file);
+        return f != null ? f.content() : null;
     }
 }

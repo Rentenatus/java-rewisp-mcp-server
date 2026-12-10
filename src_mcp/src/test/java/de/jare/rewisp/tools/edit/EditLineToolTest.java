@@ -109,8 +109,9 @@ class EditLineToolTest {
         assertFalse(tool.handle(null, mockRequest(entry.name(), file.toString(), 2, "int a1;")).isError());
         Files.writeString(file, "class X {\nint a1;\nint b;\n// extern\n}\n");
 
-        assertThrows(IllegalArgumentException.class, () ->
-                tool.handle(null, mockRequest(entry.name(), file.toString(), 3, "int b1;")));
+        var second = tool.handle(null, mockRequest(entry.name(), file.toString(), 3, "int b1;"));
+        assertTrue(second.isError(), "fail-closed bei stale Snapshot");
+        assertTrue(second.content().toString().contains("Stale snapshot"), second.content().toString());
         assertTrue(Files.readString(file).contains("// extern"));
     }
 
@@ -278,5 +279,45 @@ class EditLineToolTest {
         args.put("lineNumber", lineNumber);
         args.put("newContent", newContent);
         return new CallToolRequest("edit_line", args);
+    }
+
+    @Test
+    void absoluteFilePath_matchesSnapshot() throws Exception {
+        // F1: Snapshot-Lookup darf nicht an absoluten vs. relativen Keys scheitern
+        Path file = srcDir.resolve("Calc.java");
+        Files.writeString(file, "class Calc {\n    int f() { return 1; }\n}\n");
+        ProjectEntry entry = loadProject(file);
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("file", file.toAbsolutePath().toString()); // absoluter Pfad
+        args.put("lineNumber", 2);
+        args.put("newContent", "    int f() { return 2; }");
+        CallToolResult result = tool.handle(null, new CallToolRequest("edit_line", args));
+        assertFalse(result.isError(), result.content().toString());
+        assertTrue(Files.readString(file).contains("return 2;"), Files.readString(file));
+        mgr.remove(entry.name());
+    }
+
+    @Test
+    void staleSnapshot_externalChange_rejectsUnlessFingerprintMatches() throws Exception {
+        // F2: fail-closed — nach externer Änderung wird edit_line ohne passenden expectedFingerprint abgelehnt
+        Path file = srcDir.resolve("Calc.java");
+        Files.writeString(file, "class Calc {\n    int f() { return 1; }\n}\n");
+        ProjectEntry entry = loadProject(file);
+        // externe Änderung an der Platte (Snapshot ist jetzt stale)
+        Files.writeString(file, "class Calc {\n    // comment\n    int f() { return 1; }\n}\n");
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("file", "Calc.java");
+        args.put("lineNumber", 2);
+        args.put("newContent", "    int f() { return 9; }");
+        CallToolResult result = tool.handle(null, new CallToolRequest("edit_line", args));
+        assertTrue(result.isError(), result.content().toString());
+        assertTrue(result.content().toString().contains("Stale snapshot"), result.content().toString());
+        assertTrue(result.content().toString().contains("currentFingerprint"), result.content().toString());
+        // Datei unverändert
+        assertTrue(Files.readString(file).contains("// comment"), Files.readString(file));
+        assertTrue(Files.readString(file).contains("return 1;"), Files.readString(file));
+        mgr.remove(entry.name());
     }
 }
