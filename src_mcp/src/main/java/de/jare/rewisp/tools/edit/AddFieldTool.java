@@ -81,7 +81,11 @@ public class AddFieldTool extends BaseEditTool {
                 "Optional: list of fully-qualified import names (e.g. ['java.util.List']) "
                 + "to disambiguate types with the same simple name in different packages. "
                 + "Each FQN must be a project type or a loadable JDK class; invalid FQNs are reported as unresolved."),
-            "dryRun", Map.of("type", "boolean", "description", "If true, only preview the changes - no files are written")
+            "dryRun", Map.of("type", "boolean", "description", "If true, only preview the changes - no files are written"),
+            "validate", Map.of("type", "boolean", "description",
+                "If false, the compile check is skipped for THIS edit (default true) — allows deliberately "
+                + "creating a non-compiling intermediate state (e.g. a 'final' field before the constructor "
+                + "assignment is added). Use with care: the project then does not compile until you finish.")
         );
     }
 
@@ -96,7 +100,7 @@ public class AddFieldTool extends BaseEditTool {
         String fieldName = arg(request, "fieldName");
         var result = driver.addField(new RewispDriver.AddFieldRequest(arg(request, "name"), className, fieldName,
                 arg(request, "type"), arg(request, "modifiers"), arg(request, "initializer"),
-                stringListArg(request, "imports"), boolArg(request, "dryRun")));
+                stringListArg(request, "imports"), boolArg(request, "dryRun"), boolArg(request, "validate", true)));
         ToolCallGuard.noteProject(result.project());
         if (result.dryRun()) {
             return dryRunResult(result.preview(), result.dryRunSnapshot());

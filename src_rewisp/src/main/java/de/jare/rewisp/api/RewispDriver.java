@@ -614,7 +614,13 @@ public interface RewispDriver {
      * @param initializer optional initializer expression
      */
     record AddFieldRequest(String project, String className, String fieldName, String type, String modifiers,
-            String initializer, List<String> imports, boolean dryRun) { }
+            String initializer, List<String> imports, boolean dryRun, boolean validate) {
+        /** Legacy constructor: compile check stays enabled (default). */
+        public AddFieldRequest(String project, String className, String fieldName, String type, String modifiers,
+                String initializer, List<String> imports, boolean dryRun) {
+            this(project, className, fieldName, type, modifiers, initializer, imports, dryRun, true);
+        }
+    }
 
     /**
      * Parameter von {@link #addClass}.

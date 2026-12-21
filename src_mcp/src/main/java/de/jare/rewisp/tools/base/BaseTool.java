@@ -247,6 +247,14 @@ public abstract class BaseTool implements McpTool {
     }
 
     /**
+     * Extracts a boolean argument from the request, defaulting to {@code defaultValue} when absent.
+     */
+    protected static boolean boolArg(CallToolRequest request, String key, boolean defaultValue) {
+        Object val = args(request).get(key);
+        return val == null ? defaultValue : toBoolean(val);
+    }
+
+    /**
      * Tolerant boolean conversion: {@code Boolean}, the texts "true"/"false" (case-insensitive)
      * and numbers (non-zero = true). N105: anything else is an error instead of silently
      * {@code false} (a typo like "yes" on {@code dryRun} must not silently write to disk).

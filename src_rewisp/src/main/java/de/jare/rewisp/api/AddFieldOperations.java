@@ -116,7 +116,25 @@ final class AddFieldOperations {
                 new de.jare.rewisp.snapshot.ContentHasher().sha256(newContent), "MODIFY");
         var preview = new de.jare.rewisp.rewrite.RewriteResult(Map.of(targetFile, rewritten),
                 java.util.Set.of(), java.util.Set.of(), java.util.List.of());
-        EditSupport.requireCompiles(pipeline, entry, preview, Map.of(), EditSupport.DEFAULT_COMPILE_HINT);
+        // N117: per-edit validate=false erlaubt das bewusste Anlegen eines nicht kompilierenden
+        // Zwischenzustands (z.B. final-Feld vor der Ctor-Anpassung); final ohne Initializer
+        // bekommt zusaetzlich einen Hinweis, welcher Konstruktor das Feld initialisieren muss
+        if (request.validate()) {
+            try {
+                EditSupport.requireCompiles(pipeline, entry, preview, Map.of(), EditSupport.DEFAULT_COMPILE_HINT);
+            } catch (RewispException e) {
+                boolean finalNoInit = modifiers != null && modifiers.contains("final")
+                        && (initializer == null || initializer.isBlank());
+                if (finalNoInit) {
+                    Map<String, Object> enriched = new java.util.LinkedHashMap<>(e.context());
+                    enriched.put("suggestion", "A 'final' field without initializer must be assigned in every "
+                            + "constructor of " + className + " — add the assignment with replace_method_body "
+                            + "(methodName = class name), or pass validate=false to create the intermediate state.");
+                    throw new RewispException(e.code(), e.getMessage(), enriched);
+                }
+                throw e;
+            }
+        }
         if (request.dryRun()) {
             return new EditResult(entry.name(), preview, null, true,
                     entry.modulesDetected(), entry.modulesLoaded(), importResult.importsToAdd());
