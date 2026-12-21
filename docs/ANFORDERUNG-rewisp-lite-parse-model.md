@@ -31,7 +31,7 @@ Das rewisp-lite Parse-Modell braucht gegenüber dem heutigen Stand (`NodeKind`: 
 
 ---
 
-## Umsetzungsbericht (jc, `de.jare.javaparser.lite` + `.mvn`, Branch `feature/repo-split-four-levels`, Stand jc-Suite 407/407)
+## Umsetzungsbericht (jc, `de.jare.javaparser.lite` + `.mvn`, Branch `feature/repo-split-four-levels`, Stand jc-Suite 433/433, committed as jc 723b7c1)
 
 ### Anforderung → Umsetzung
 
