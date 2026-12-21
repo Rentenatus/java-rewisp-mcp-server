@@ -322,12 +322,16 @@ public interface RewispDriver {
      * @param editable {@code null}: default (editable); {@code false}: read-only
      */
     record LoadRequest(String source, String alias, Instant expiry, boolean delombok, Boolean editable,
-                       Boolean includeTests) {
+                       Boolean includeTests, boolean lenientTests) {
         public LoadRequest(String source, String alias, Instant expiry, boolean delombok, Boolean editable) {
-            this(source, alias, expiry, delombok, editable, null);
+            this(source, alias, expiry, delombok, editable, null, false);
+        }
+        public LoadRequest(String source, String alias, Instant expiry, boolean delombok, Boolean editable,
+                           Boolean includeTests) {
+            this(source, alias, expiry, delombok, editable, includeTests, false);
         }
         public static LoadRequest of(String source) {
-            return new LoadRequest(source, null, null, true, null, null);
+            return new LoadRequest(source, null, null, true, null, null, false);
         }
     }
 

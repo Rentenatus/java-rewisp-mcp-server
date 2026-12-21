@@ -99,6 +99,8 @@ public class ProjectManager {
     private final Object loadLock = new Object();
     /** includeTests-Flag pro Projektname, damit reload() es beibehält. */
     private final java.util.Map<String, Boolean> includeTestsByProject = new java.util.concurrent.ConcurrentHashMap<>();
+    /** includeTests=lenient: Warnung pro Projektname, wenn Test-Quellen uebersprungen wurden (N118). */
+    private final java.util.Map<String, String> lenientTestWarnings = new java.util.concurrent.ConcurrentHashMap<>();
     private volatile java.time.Duration evictionGrace =
             java.time.Duration.ofMinutes(Long.getLong("project.evictionGraceMinutes", 5L));
 
@@ -151,11 +153,42 @@ public class ProjectManager {
      */
     public ProjectEntry load(String source, String alias, Instant expiryDate, boolean autoDelombok,
                              Boolean editableOverride, Boolean includeTests) throws ProjectLoadException {
+        return load(source, alias, expiryDate, autoDelombok, editableOverride, includeTests, false);
+    }
+
+    /**
+     * Wie {@link #load(String, String, Instant, boolean, Boolean, Boolean)}, zusaetzlich mit
+     * {@code lenientTests=true} (N118): schlaegt der Load mit Test-Quellen fehl (z.B.
+     * unaufloesbare Test-Imports), wird automatisch ohne Test-Quellen neu geladen; die Warnung
+     * landet in {@link #lenientTestWarning(String)}.
+     */
+    public ProjectEntry load(String source, String alias, Instant expiryDate, boolean autoDelombok,
+                             Boolean editableOverride, Boolean includeTests, boolean lenientTests)
+            throws ProjectLoadException {
         // Laden ist selten und schwer: ein Load nach dem anderen (kein Zusammenspiel von Registry,
         // Rewrite-Zustand und Watcher, das halb aufgebaut ist, wenn ein zweiter Load dazwischenkommt)
         synchronized (loadLock) {
-            return loadLocked(source, alias, expiryDate, autoDelombok, editableOverride, includeTests);
+            try {
+                return loadLocked(source, alias, expiryDate, autoDelombok, editableOverride, includeTests);
+            } catch (ProjectLoadException e) {
+                if (lenientTests && Boolean.TRUE.equals(includeTests)
+                        && ErrorType.PARSE_ERROR.name().equals(e.getType())) {
+                    LOG.warn("Load of '{}' with test sources failed ({}); retrying without test sources (lenient)",
+                            source, e.getMessage());
+                    ProjectEntry entry = loadLocked(source, alias, expiryDate, autoDelombok, editableOverride, false);
+                    String firstLine = e.getMessage() == null ? "" : e.getMessage().lines().findFirst().orElse("");
+                    lenientTestWarnings.put(entry.name(),
+                            "includeTests=lenient: test sources skipped (" + firstLine + ")");
+                    return entry;
+                }
+                throw e;
+            }
         }
+    }
+
+    /** includeTests=lenient: Warnung pro Projektname, falls Test-Quellen uebersprungen wurden. */
+    public String lenientTestWarning(String projectName) {
+        return lenientTestWarnings.get(projectName);
     }
 
     private ProjectEntry loadLocked(String source, String alias, Instant expiryDate, boolean autoDelombok,
@@ -375,6 +408,7 @@ public class ProjectManager {
         if (entry != null) {
             rewriteState.remove(entry.name());
             includeTestsByProject.remove(entry.name());
+            lenientTestWarnings.remove(entry.name());
             buildContexts.invalidate(entry.name());
             cleanup(entry);
             LOG.info("Unloaded project '{}'", nameOrAlias);

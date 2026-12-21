@@ -50,6 +50,7 @@ import tools.jackson.databind.node.ObjectNode;
 public class LoadJavaProjectTool implements McpTool {
 
     private final de.jare.rewisp.api.RewispDriver driver;
+    private final ProjectManager manager;
     private static final Logger LOG = LoggerFactory.getLogger(LoadJavaProjectTool.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -57,6 +58,7 @@ public class LoadJavaProjectTool implements McpTool {
  * Constructs the tool with the given project manager.
  */
     public LoadJavaProjectTool(ProjectManager manager) {
+        this.manager = manager;
         this.driver = new de.jare.rewisp.api.DefaultRewispDriver(manager);
     }
 
@@ -101,11 +103,14 @@ public class LoadJavaProjectTool implements McpTool {
                                         "description", "If true (default for local/git/archive), edit tools "
                                                 + "are available. JAR sources are always false. Set false "
                                                 + "to load in paranoia mode (read-only even on writable filesystem)."),
-                                "includeTests", Map.of("type", "boolean",
+                                "includeTests", Map.of("type", java.util.List.of("boolean", "string"),
                                         "description", "If true, test source roots are loaded too (Maven "
                                                 + "testSourceDirectory/add-test-source, Gradle src/test/java, "
                                                 + "RAW test dirs), so edit tools also work on test classes. "
-                                                + "Default false. Remembered across reloads of this project.")
+                                                + "Default false. Remembered across reloads of this project. "
+                                                + "With \"lenient\", a load that fails only because of the test "
+                                                + "sources (e.g. unresolvable test imports) is retried without "
+                                                + "test sources and reported as a warning (N118).")
                         ),
                         "required", List.of("source")
                 ))
@@ -120,7 +125,10 @@ public class LoadJavaProjectTool implements McpTool {
                 Boolean delombokArg = boolArg(request, "delombok");
                 boolean autoDelombok = delombokArg == null || delombokArg;
                 Boolean editableArg = boolArg(request, "editable");
-                Boolean includeTestsArg = boolArg(request, "includeTests");
+                // N118: includeTests akzeptiert true/false oder "lenient"
+                String includeTestsRaw = arg(request, "includeTests");
+                boolean lenientTests = includeTestsRaw != null && includeTestsRaw.trim().equalsIgnoreCase("lenient");
+                Boolean includeTestsArg = lenientTests ? Boolean.TRUE : boolArg(request, "includeTests");
 
                 Instant expiryDate = null;
                 if (expiryDateStr != null && !expiryDateStr.isBlank()) {
@@ -137,7 +145,7 @@ public class LoadJavaProjectTool implements McpTool {
                 LOG.info("Loading Java project: {} (alias={}, delombok={}, editable={})",
                         source, alias, autoDelombok, editableArg);
                 var entry = driver.loadProject(new de.jare.rewisp.api.RewispDriver.LoadRequest(
-                        source, alias, expiryDate, autoDelombok, editableArg, includeTestsArg));
+                        source, alias, expiryDate, autoDelombok, editableArg, includeTestsArg, lenientTests));
                 ObjectNode json = MAPPER.createObjectNode();
                 json.put("error", false);
                 json.put("message", "Java project loaded successfully");
@@ -153,6 +161,10 @@ public class LoadJavaProjectTool implements McpTool {
                 if (entry.delomboked()) {
                     json.put("note", "Lombok-generated members are now visible in the AST. "
                             + "If you set delombok=false, getters/setters/equals/etc. are absent from the model.");
+                }
+                String lenientWarning = manager.lenientTestWarning(entry.name());
+                if (lenientWarning != null) {
+                    json.put("warning", lenientWarning);
                 }
                 McpSchema.CallToolResult success = McpSchema.CallToolResult.builder()
                         .addTextContent(MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(json))
