@@ -256,7 +256,7 @@ public class DefaultRewispDriver implements RewispDriver {
     @Override
     public EditResult transformProject(TransformRequest request) {
         return editing(request.project(),
-                entry -> TransformProjectOperations.transform(editManager(), engine, pipeline, entry, request));
+                entry -> TransformProjectOperations.transform(manager, editManager(), engine, pipeline, entry, request));
     }
 
 

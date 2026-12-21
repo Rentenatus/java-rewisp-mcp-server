@@ -103,7 +103,15 @@ public final class LiteEditSupport {
     public static String addField(Path file, String className, String fieldName, String type,
                                   String modifiers, String initializer, Integer index,
                                   List<String> importsToAdd) throws IOException {
-        LiteCompilationUnit unit = parse(file);
+        return addField(de.jare.rewisp.util.SourceFiles.readText(file), className, fieldName, type,
+                modifiers, initializer, index, importsToAdd);
+    }
+
+    /** String-based variant of { #addField(Path, String, String, String, String, String, Integer, List)}. */
+    public static String addField(String source, String className, String fieldName, String type,
+                                  String modifiers, String initializer, Integer index,
+                                  List<String> importsToAdd) {
+        LiteCompilationUnit unit = JavaLiteParserService.parse(source);
         TypeDecl t = findType(unit, className);
         if (t == null) {
             throw new RewispException(ErrorType.TYPE_NOT_FOUND,
@@ -151,7 +159,13 @@ public final class LiteEditSupport {
      */
     public static String removeMember(Path file, String className, String memberName,
                                       String scope, String signature) throws IOException {
-        LiteCompilationUnit unit = parse(file);
+        return removeMember(de.jare.rewisp.util.SourceFiles.readText(file), className, memberName, scope, signature);
+    }
+
+    /** String-based variant of {@link #removeMember(Path, String, String, String, String)}. */
+    public static String removeMember(String source, String className, String memberName,
+                                      String scope, String signature) {
+        LiteCompilationUnit unit = JavaLiteParserService.parse(source);
         TypeDecl t = findType(unit, className);
         if (t == null) {
             throw new RewispException(ErrorType.TYPE_NOT_FOUND,
@@ -295,7 +309,15 @@ public final class LiteEditSupport {
     public static String addMethod(Path file, String className, String methodName, String returnType,
                                    String parameters, String modifiers, String body,
                                    List<String> importsToAdd) throws IOException {
-        LiteCompilationUnit unit = parse(file);
+        return addMethod(de.jare.rewisp.util.SourceFiles.readText(file), className, methodName, returnType,
+                parameters, modifiers, body, importsToAdd);
+    }
+
+    /** String-based variant of { #addMethod(Path, String, String, String, String, String, String, List)}. */
+    public static String addMethod(String source, String className, String methodName, String returnType,
+                                   String parameters, String modifiers, String body,
+                                   List<String> importsToAdd) {
+        LiteCompilationUnit unit = JavaLiteParserService.parse(source);
         TypeHit hit = findHit(unit, className);
         if (hit == null) {
             throw new RewispException(ErrorType.TYPE_NOT_FOUND,
@@ -387,7 +409,14 @@ public final class LiteEditSupport {
      */
     public static String editAnnotation(Path file, String className, String targetType, String targetName,
                                         String mode, String annotation, String attributes) throws IOException {
-        LiteCompilationUnit unit = parse(file);
+        return editAnnotation(de.jare.rewisp.util.SourceFiles.readText(file), className, targetType, targetName,
+                mode, annotation, attributes);
+    }
+
+    /** String-based variant. */
+    public static String editAnnotation(String source, String className, String targetType, String targetName,
+                                        String mode, String annotation, String attributes) {
+        LiteCompilationUnit unit = JavaLiteParserService.parse(source);
         TypeDecl t = findType(unit, className);
         if (t == null) {
             throw new RewispException(ErrorType.TYPE_NOT_FOUND,
@@ -828,11 +857,22 @@ public final class LiteEditSupport {
         return new RenameOccurrences(sb.toString(), hitStarts.size());
     }
 
+    /** Brace-match on masked text: returns {openOffset, closeOffset} of the matching } or null. */
+    public static int[] matchBraces(String masked, int openOffset) {
+        int depth = 0;
+        for (int i = openOffset; i < masked.length(); i++) {
+            char c = masked.charAt(i);
+            if (c == '{') depth++;
+            else if (c == '}') { depth--; if (depth == 0) return new int[] { openOffset, i }; }
+        }
+        return null;
+    }
+
     /**
      * Returns a copy of the source with the contents of comments, string/char literals and text
      * blocks replaced by spaces (newlines kept), so identifier matching never hits masked regions.
      */
-    static String maskLiteralsAndComments(String src) {
+    public static String maskLiteralsAndComments(String src) {
         char[] c = src.toCharArray();
         int i = 0;
         int n = c.length;
