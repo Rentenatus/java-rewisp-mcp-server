@@ -319,7 +319,7 @@ public class DefaultRewispDriver implements RewispDriver {
 
     @Override
     public RemoveMemberResult removeMember(RemoveMemberRequest request) {
-        return editing(request.project(), entry -> RemoveMemberOperations.remove(editManager(), engine, pipeline,
+        return editing(request.project(), entry -> RemoveMemberOperations.remove(manager, editManager(), engine, pipeline,
                 entry, request));
     }
 

@@ -44,8 +44,9 @@ final class RemoveMemberOperations {
     private RemoveMemberOperations() {
     }
 
-    static RemoveMemberResult remove(EditManager editManager, RewriteEngine engine, EditPipeline pipeline,
-            ProjectEntry entry, RemoveMemberRequest request) throws IOException {
+    static RemoveMemberResult remove(de.jare.rewisp.ProjectManager manager, EditManager editManager,
+            RewriteEngine engine, EditPipeline pipeline, ProjectEntry entry, RemoveMemberRequest request)
+            throws IOException {
         String className = request.className();
         String memberName = request.memberName();
         String scope = request.scope(); // null = auto-detect aus dem Modell (siehe unten)
@@ -107,37 +108,25 @@ final class RemoveMemberOperations {
                     ctx("className", className, "memberName", memberName, "scope", scope));
         }
 
-        // ========== PHASE 2/3: OPENREWRITE EDIT + APPLY ==========
-        // N72: target relativization happens in EditSupport.singleTargetEdit
-
-        Map<String, String> params = new HashMap<>();
-        params.put("className", className);
-        params.put("memberName", memberName);
-        params.put("scope", scope);
-        params.put("signature", signature != null ? signature : "");
-        params.put("hard", String.valueOf(hard));
-
-        RewriteEdit edit = EditSupport.singleTargetEdit(RECIPE_ID, params, entry, targetFile, false, false,
-                ctx("className", className, "memberName", memberName),
-                "OpenRewrite produced no changes for removing " + memberName
-                        + " from " + className + ".",
-                "The member may not be found by the recipe. Verify className/memberName/signature.",
-                "remove_member: " + scope + " " + memberName + " in " + className
-                        + (hard ? " (hard mode)" : "") + " [OpenRewrite]");
-        // Hard mode ist die ausdrueckliche Zustimmung, hängende Referenzen zu hinterlassen: keine Kompilierpruefung
-        if (hard) edit = edit.withoutCompileCheck();
-        var outcome = pipeline.preview(entry, entry.name(), engine, edit, request.dryRun(),
-                EditSupport.DEFAULT_COMPILE_HINT);
-        if (outcome.dryRun()) {
-            return new RemoveMemberResult(new EditResult(entry.name(), outcome.preview(), outcome.dryRunSnapshot(),
+        // ========== PHASE 2/3: REWRITE-LITE EDIT + APPLY (OpenRewrite in der Edit-Schicht abgelöst) ==========
+        String newContent = de.jare.rewisp.lite.LiteEditSupport.removeMember(targetFile, className, memberName,
+                scope, signature);
+        var rewritten = new de.jare.rewisp.rewrite.RewrittenFile(newContent,
+                new de.jare.rewisp.snapshot.ContentHasher().sha256(newContent), "MODIFY");
+        var preview = new de.jare.rewisp.rewrite.RewriteResult(Map.of(targetFile, rewritten),
+                java.util.Set.of(), java.util.Set.of(), java.util.List.of());
+        if (request.dryRun()) {
+            return new RemoveMemberResult(new EditResult(entry.name(), preview, null,
                     true, entry.modulesDetected(), entry.modulesLoaded(), List.of()), hard, references, List.of());
         }
-        entry = pipeline.commit(entry, editManager, outcome.preview(), edit);
+        ProjectEntry updated = editManager.writeFile(entry, targetFile, newContent, null);
+        manager.updateEntry(updated);
+        editManager.logEdit("remove_member (lite): " + scope + " " + memberName + " in " + className);
 
         // Unresolved string-literal references
-        List<String> stringRefs = scanStringLiterals(entry, memberName);
-        return new RemoveMemberResult(new EditResult(entry.name(), outcome.preview(), null, false,
-                entry.modulesDetected(), entry.modulesLoaded(), List.of()), hard, references, stringRefs);
+        List<String> stringRefs = scanStringLiterals(updated, memberName);
+        return new RemoveMemberResult(new EditResult(updated.name(), preview, null, false,
+                updated.modulesDetected(), updated.modulesLoaded(), List.of()), hard, references, stringRefs);
     }
 
     /**

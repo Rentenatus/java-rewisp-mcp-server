@@ -70,4 +70,23 @@ class LiteEditSupportTest {
         assertNotNull(LiteEditSupport.findType(unit, "Outer.Inner"));
         assertNotNull(LiteEditSupport.findType(unit, "Outer"));
     }
+
+    @Test
+    void removeMember_multiDeclaration_removesOnlyThatVariable() throws Exception {
+        // jc a4e77c9: Mehrfach-Deklarationen sind separate FieldDecls im Lite-Modell
+        Path f = javaFile("E.java", "class E {\n    int x, y;\n    int z;\n}\n");
+        String out = LiteEditSupport.removeMember(f, "E", "x", "field", null);
+        assertTrue(out.contains("y"), out);
+        assertTrue(!out.contains(" x,") && !out.contains("int x"), out);
+        assertTrue(out.contains("z"), out);
+    }
+
+    @Test
+    void removeMember_methodTransfersJavadoc() throws Exception {
+        Path f = javaFile("Doc.java", "class Doc {\n    /** The old field. */\n    int old;\n    int next;\n}\n");
+        String out = LiteEditSupport.removeMember(f, "Doc", "old", "field", null);
+        assertTrue(!out.contains("int old"), out);
+        assertTrue(out.contains("The old field."), out);
+        assertTrue(out.indexOf("The old field.") < out.indexOf("int next"), out);
+    }
 }
