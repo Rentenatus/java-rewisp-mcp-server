@@ -74,4 +74,11 @@ public record ProjectEntry(
         return dirtyFiles.contains(file.normalize())
                 || dirtyFiles.contains(de.jare.rewisp.util.PathUtils.canonical(file));
     }
+
+    /** Copy with refreshed source fingerprints (e.g. after a lenient reload from disk). */
+    public ProjectEntry withFingerprints(Map<Path, Fingerprint> fingerprints) {
+        return new ProjectEntry(name, alias, expiryDate, projectDir, launcher, model, buildType,
+                delomboked, lombokVersion, originalProjectDir, originalSource, fingerprints, expired,
+                editable, modulesDetected, modulesLoaded, dirtyFiles, editedFiles);
+    }
 }

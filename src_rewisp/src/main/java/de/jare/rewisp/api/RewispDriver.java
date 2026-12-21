@@ -48,8 +48,20 @@ public interface RewispDriver {
      */
     ReloadResult reloadProjects(String nameOrAlias, boolean expired);
 
+    /**
+     * Like {@link #reloadProjects(String, boolean)}, with {@code lenient=true} a project whose
+     * source currently does not parse is reloaded leniently (previous model kept, text snapshot
+     * refreshed from disk) and reported in {@link ReloadResult#warnings()} instead of failing (N115).
+     */
+    ReloadResult reloadProjects(String nameOrAlias, boolean expired, boolean lenient);
+
     /** Reload outcome: reloaded projects plus info about a discarded open transaction. */
-    record ReloadResult(List<ProjectInfo> projects, boolean transactionRolledBack, int discardedTxChanges) {}
+    record ReloadResult(List<ProjectInfo> projects, boolean transactionRolledBack, int discardedTxChanges,
+            List<String> warnings) {
+        public ReloadResult(List<ProjectInfo> projects, boolean transactionRolledBack, int discardedTxChanges) {
+            this(projects, transactionRolledBack, discardedTxChanges, List.of());
+        }
+    }
 
     /** Numbers and directories of a loaded project. */
     ProjectMetadata projectMetadata(String project);

@@ -106,6 +106,11 @@ public class DefaultRewispDriver implements RewispDriver {
 
     @Override
     public ReloadResult reloadProjects(String nameOrAlias, boolean expired) {
+        return reloadProjects(nameOrAlias, expired, false);
+    }
+
+    @Override
+    public ReloadResult reloadProjects(String nameOrAlias, boolean expired, boolean lenient) {
         ProjectLock.lock();
         try {
             // offene TX überlebt den Reload nicht: zurückrollen, damit das nächste
@@ -116,9 +121,10 @@ public class DefaultRewispDriver implements RewispDriver {
             if (txRolledBack) {
                 em.rollbackTransaction();
             }
-            List<ProjectInfo> infos = ProjectOperations.reload(manager, nameOrAlias, expired).stream()
+            var outcome = ProjectOperations.reload(manager, nameOrAlias, expired, lenient);
+            List<ProjectInfo> infos = outcome.reloaded().stream()
                     .map(manager::find).filter(Objects::nonNull).map(DefaultRewispDriver::info).toList();
-            return new ReloadResult(infos, txRolledBack, discarded);
+            return new ReloadResult(infos, txRolledBack, discarded, outcome.warnings());
         } finally {
             ProjectLock.unlock();
         }

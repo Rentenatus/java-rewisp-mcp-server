@@ -320,12 +320,37 @@ public class ProjectManager {
      * Reloads a single project from its stored original source.
      */
     public ProjectEntry reload(String nameOrAlias) throws ProjectLoadException {
+        return reload(nameOrAlias, false);
+    }
+
+    /**
+     * Reloads a single project from its stored original source. With {@code lenient=true} a
+     * PARSE_ERROR (e.g. a broken intermediate state after a structural edit) does not abort the
+     * reload: the previous Spoon model is kept and only the text snapshot is refreshed from disk,
+     * so text-level edits (edit_line, lite splices) can continue repairing the source (N115).
+     */
+    public ProjectEntry reload(String nameOrAlias, boolean lenient) throws ProjectLoadException {
         ProjectEntry old = find(nameOrAlias);
         if (old == null) {
             throw new ProjectLoadException(ErrorType.NOT_FOUND,
                 "No project found with name or alias '" + nameOrAlias + "'. Call load_java_project first.");
         }
-        return load(old.originalSource(), old.alias(), null, old.delomboked(), old.editable(), includeTestsByProject.get(old.name()));
+        try {
+            return load(old.originalSource(), old.alias(), null, old.delomboked(), old.editable(), includeTestsByProject.get(old.name()));
+        } catch (ProjectLoadException e) {
+            if (lenient && ErrorType.PARSE_ERROR.name().equals(e.getType())) {
+                // Text-Snapshot UND Fingerprints frisch von der Platte, damit edit_line & Co.
+                // den kaputten Zwischenzustand weiter reparieren koennen (N115)
+                ProjectEntry refreshed = old.withFingerprints(
+                        de.jare.rewisp.util.ProjectBuildHelpers.buildFingerprints(old.projectDir()));
+                registry.put(refreshed);
+                rewriteState.refreshSnapshotFromDiskIfChanged(refreshed);
+                LOG.warn("Lenient reload of '{}': model rebuild failed ({}); kept the previous model "
+                        + "and refreshed the text snapshot from disk", nameOrAlias, e.getMessage());
+                return refreshed;
+            }
+            throw e;
+        }
     }
 
     /**
