@@ -341,6 +341,18 @@ public final class LiteEditSupport {
     public static String addMethod(String source, String className, String methodName, String returnType,
                                    String parameters, String modifiers, String body,
                                    List<String> importsToAdd) {
+        return addMethod(source, className, methodName, returnType, parameters, modifiers, body,
+                importsToAdd, List.of());
+    }
+
+    /**
+     * String-based variant of {@link #addMethod(String, String, String, String, String, String, String, List)}
+     * with additional annotations for the new method (e.g. {@code Override} when the signature
+     * overrides a supertype method — N119).
+     */
+    public static String addMethod(String source, String className, String methodName, String returnType,
+                                   String parameters, String modifiers, String body,
+                                   List<String> importsToAdd, List<String> annotations) {
         LiteCompilationUnit unit = JavaLiteParserService.parse(source);
         TypeHit hit = findHit(unit, className);
         if (hit == null) {
@@ -386,6 +398,11 @@ public final class LiteEditSupport {
         }
         md.setParams(params);
         md.setModifiers(mods);
+        if (annotations != null && !annotations.isEmpty()) {
+            List<String> anns = new ArrayList<>(annotations);
+            anns.removeIf(a -> a == null || a.isBlank());
+            if (!anns.isEmpty()) md.setAnnotations(anns);
+        }
         String methodIndent = "    ".repeat(hit.depth());
         if (hasBody) {
             String innerIndent = methodIndent + "    ";

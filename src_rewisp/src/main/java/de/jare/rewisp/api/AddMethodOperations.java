@@ -132,8 +132,15 @@ final class AddMethodOperations {
         }
 
         // ========== PHASE 2/3: REWRITE-LITE EDIT + APPLY (OpenRewrite in der Edit-Schicht abgelöst) ==========
+        // N119: @Override automatisch, wenn die Signatur eine Supertyp-Methode ueberschreibt
+        List<String> annotations = List.of();
+        if (request.autoOverride() && !ctorName(targetType, methodName)
+                && supertypeDeclares(targetType, methodName, paramTypes, new java.util.HashSet<>())) {
+            annotations = List.of("@Override");
+        }
         String newContent = de.jare.rewisp.lite.LiteEditSupport.addMethod(EditSupport.readCurrent(editManager, targetFile),
-                className, methodName, returnType, parameters, modifiers, body, importResult.importsToAdd());
+                className, methodName, returnType, parameters, modifiers, body, importResult.importsToAdd(),
+                annotations);
         var rewritten = new de.jare.rewisp.rewrite.RewrittenFile(newContent,
                 new de.jare.rewisp.snapshot.ContentHasher().sha256(newContent), "MODIFY");
         var preview = new de.jare.rewisp.rewrite.RewriteResult(Map.of(targetFile, rewritten),
@@ -157,6 +164,39 @@ final class AddMethodOperations {
      * Extracts the erasure-reduced simple type name from a
      * parameter fragment like "int count" or "Map&lt;K, V&gt; map".
      */
+    /** True when {@code methodName} addresses the constructor of {@code type}. */
+    private static boolean ctorName(CtType<?> type, String methodName) {
+        return methodName.equals(type.getSimpleName()) || "<init>".equals(methodName);
+    }
+
+    /**
+     * N119: true when any supertype (class or interface) declares a method with the same name and
+     * erased parameter types — then the new method overrides it and gets {@code @Override}.
+     */
+    private static boolean supertypeDeclares(CtType<?> type, String methodName, List<String> paramTypes,
+            java.util.Set<String> seen) {
+        if (type == null || type.getQualifiedName() == null || !seen.add(type.getQualifiedName())) return false;
+        for (var m : type.getMethods()) {
+            if (!m.getSimpleName().equals(methodName)) continue;
+            if (m.getParameters().size() != paramTypes.size()) continue;
+            boolean match = true;
+            for (int i = 0; i < paramTypes.size(); i++) {
+                String actual = m.getParameters().get(i).getType() != null
+                        ? m.getParameters().get(i).getType().getSimpleName() : "";
+                if (!actual.equals(paramTypes.get(i))) { match = false; break; }
+            }
+            if (match) return true;
+        }
+        var sup = type.getSuperclass();
+        if (sup != null && sup.getTypeDeclaration() != null
+                && supertypeDeclares(sup.getTypeDeclaration(), methodName, paramTypes, seen)) return true;
+        for (var si : type.getSuperInterfaces()) {
+            CtType<?> decl = si.getTypeDeclaration();
+            if (decl != null && supertypeDeclares(decl, methodName, paramTypes, seen)) return true;
+        }
+        return false;
+    }
+
     private static String erasedParamSimpleName(String param) {
         String t = param.trim();
         if (t.isEmpty()) return t;

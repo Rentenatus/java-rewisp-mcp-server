@@ -605,7 +605,14 @@ public interface RewispDriver {
      * @param body       optional body without braces; for interfaces without body abstract, with body {@code default}
      */
     record AddMethodRequest(String project, String className, String methodName, String returnType,
-            String parameters, String modifiers, String body, List<String> imports, boolean dryRun) { }
+            String parameters, String modifiers, String body, List<String> imports, boolean dryRun,
+            boolean autoOverride) {
+        /** Legacy constructor: @Override wird automatisch gesetzt (default). */
+        public AddMethodRequest(String project, String className, String methodName, String returnType,
+                String parameters, String modifiers, String body, List<String> imports, boolean dryRun) {
+            this(project, className, methodName, returnType, parameters, modifiers, body, imports, dryRun, true);
+        }
+    }
 
     /**
      * Parameter von {@link #addField}.
