@@ -44,18 +44,31 @@ public final class LiteEditSupport {
 
     /** Finds a type by simple name, nested name ({@code Outer.Inner} / {@code Outer$Inner}) or FQN. */
     public static TypeDecl findType(LiteCompilationUnit unit, String className) {
-        String pkg = unit.getPackageName() == null ? "" : unit.getPackageName();
-        return findType(unit.getTypes(), className, pkg);
+        TypeHit hit = findHit(unit, className);
+        return hit == null ? null : hit.decl;
     }
 
-    private static TypeDecl findType(List<TypeDecl> types, String className, String prefix) {
+    /** Nesting depth of a type (top-level = 1), 0 when not found. */
+    public static int depthOf(LiteCompilationUnit unit, String className) {
+        TypeHit hit = findHit(unit, className);
+        return hit == null ? 0 : hit.depth;
+    }
+
+    private record TypeHit(TypeDecl decl, int depth) { }
+
+    private static TypeHit findHit(LiteCompilationUnit unit, String className) {
+        String pkg = unit.getPackageName() == null ? "" : unit.getPackageName();
+        return findHit(unit.getTypes(), className, pkg, 1);
+    }
+
+    private static TypeHit findHit(List<TypeDecl> types, String className, String prefix, int depth) {
         for (TypeDecl t : types) {
             String fqn = prefix.isEmpty() ? t.getName() : prefix + "." + t.getName();
             if (className.equals(t.getName()) || className.equals(fqn)
                     || className.equals(prefix.isEmpty() ? t.getName() : prefix + "$" + t.getName())) {
-                return t;
+                return new TypeHit(t, depth);
             }
-            TypeDecl nested = findType(t.getNestedTypes(), className, fqn);
+            TypeHit nested = findHit(t.getNestedTypes(), className, fqn, depth + 1);
             if (nested != null) {
                 return nested;
             }
@@ -249,6 +262,113 @@ public final class LiteEditSupport {
                         "Method '" + oldName + "' not found in " + t.getName(),
                         Map.of("className", className, "memberName", oldName, "scope", scope));
             }
+        }
+        return JavaLitePrinter.print(unit);
+    }
+
+    /**
+     * Adds a method (or constructor when {@code methodName} equals the class name) to the target
+     * class on the lite model and returns the printed file content. {@code parameters} is a
+     * comma-separated list like {@code "int count, String label"}; {@code body} is the block body
+     * without enclosing braces ({@code null}/blank with an abstract/no-body method prints {@code ;}).
+     *
+     * @param importsToAdd FQNs to add to the import list (from the Spoon pre-analysis)
+     */
+    public static String addMethod(Path file, String className, String methodName, String returnType,
+                                   String parameters, String modifiers, String body,
+                                   List<String> importsToAdd) throws IOException {
+        LiteCompilationUnit unit = parse(file);
+        TypeHit hit = findHit(unit, className);
+        if (hit == null) {
+            throw new RewispException(ErrorType.TYPE_NOT_FOUND,
+                    "Class not found in lite model: " + className, Map.of("className", className));
+        }
+        TypeDecl t = hit.decl();
+        boolean ctor = methodName.equals(t.getName());
+
+        // Param-Liste parsen
+        List<de.jare.javaparser.lite.ParamDecl> params = new ArrayList<>();
+        if (parameters != null && !parameters.isBlank()) {
+            for (String p : de.jare.rewisp.edit.SourceCodeUtils.splitTopLevelCommas(parameters)) {
+                String frag = p.trim();
+                int sp = frag.lastIndexOf(' ');
+                if (sp < 0) {
+                    throw new RewispException(ErrorType.INVALID_PARAMS,
+                            "Invalid parameter (expected 'Type name'): '" + frag + "'",
+                            Map.of("className", className, "methodName", methodName, "parameter", frag));
+                }
+                de.jare.javaparser.lite.ParamDecl pd = new de.jare.javaparser.lite.ParamDecl();
+                pd.setType(frag.substring(0, sp).trim());
+                pd.setName(frag.substring(sp + 1).trim());
+                params.add(pd);
+            }
+        }
+
+        // Duplikat-Pruefung (Name + Erasure der Param-Typen)
+        for (de.jare.javaparser.lite.MethodDecl existing : t.getMethods()) {
+            if (!existing.getName().equals(methodName)) continue;
+            if (signatureMatches(existing, params.stream().map(de.jare.javaparser.lite.ParamDecl::getType)
+                    .map(LiteEditSupport::eraseType).toList())) {
+                throw new RewispException(ErrorType.ERASURE_COLLISION,
+                        "Method '" + methodName + "' with the same erased signature already exists in "
+                                + t.getName(),
+                        Map.of("className", className, "methodName", methodName));
+            }
+        }
+
+        boolean isInterface = t.getKind() == de.jare.javaparser.lite.TypeKind.INTERFACE
+                || t.getKind() == de.jare.javaparser.lite.TypeKind.ANNOTATION_TYPE;
+        List<String> mods = new ArrayList<>();
+        if (modifiers != null && !modifiers.isBlank()) {
+            mods.addAll(Arrays.asList(modifiers.trim().split("[\\s,]+")));
+        }
+        boolean hasBody = body != null && !body.isBlank();
+        // Interface-Methode mit Body braucht 'default' (sonst compile error)
+        if (hasBody && isInterface && !mods.contains("default") && !mods.contains("abstract")
+                && !mods.contains("static") && !mods.contains("private")) {
+            mods.add(0, "default");
+        }
+
+        de.jare.javaparser.lite.MethodDecl md = new de.jare.javaparser.lite.MethodDecl();
+        md.setName(methodName);
+        md.setConstructor(ctor);
+        if (!ctor) {
+            md.setReturnType(returnType == null || returnType.isBlank() ? "void" : returnType.trim());
+        }
+        md.setParams(params);
+        md.setModifiers(mods);
+        String methodIndent = "    ".repeat(hit.depth());
+        if (hasBody) {
+            String innerIndent = methodIndent + "    ";
+            StringBuilder raw = new StringBuilder("\n");
+            for (String line : body.split("\r?\n", -1)) {
+                raw.append(line.isBlank() ? "\n" : innerIndent + line + "\n");
+            }
+            raw.append(methodIndent);
+            md.setBodyRaw(raw.toString());
+            md.setBodyStart(0); // >= 0: Drucker gibt " {" + bodyRaw + "}" aus
+            md.setBodyEnd(0);
+        } else if (!isInterface && !mods.contains("abstract")) {
+            // konkrekte Klasse ohne Body: leeren Body {} erzeugen (statt ';' — sonst compile error)
+            md.setBodyRaw("\n" + methodIndent);
+            md.setBodyStart(0);
+            md.setBodyEnd(0);
+        }
+        List<de.jare.javaparser.lite.MethodDecl> methods = new ArrayList<>(t.getMethods());
+        methods.add(md);
+        t.setMethods(methods);
+
+        if (importsToAdd != null && !importsToAdd.isEmpty()) {
+            List<ImportDecl> imports = new ArrayList<>(unit.getImports());
+            for (String imp : importsToAdd) {
+                boolean present = imports.stream().anyMatch(i -> i.getName().equals(imp));
+                if (!present) {
+                    ImportDecl id = new ImportDecl();
+                    id.setName(imp);
+                    imports.add(id);
+                }
+            }
+            unit.setImports(imports);
         }
         return JavaLitePrinter.print(unit);
     }

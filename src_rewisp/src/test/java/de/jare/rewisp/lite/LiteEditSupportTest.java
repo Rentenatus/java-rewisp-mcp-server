@@ -138,4 +138,28 @@ class LiteEditSupportTest {
         assertTrue(occ.content().contains("import static p.Util.assist;"), occ.content());
         assertTrue(occ.content().contains("return helper();"), occ.content());
     }
+
+    @Test
+    void addMethod_constructorAndBodyIndent() throws Exception {
+        Path f = javaFile("C.java", "class C {\n    int x;\n}\n");
+        String out = LiteEditSupport.addMethod(f, "C", "C", null, "int x", "public",
+                "this.x = x;", null);
+        assertTrue(out.contains("public C(int x) {"), out);
+        assertTrue(out.contains("this.x = x;"), out);
+        assertTrue(!out.contains(" void C("), out);
+    }
+
+    @Test
+    void addMethod_interfaceBodyGetsDefault_andNoBodyGetsSemicolon() throws Exception {
+        Path f = javaFile("I.java", "interface I {\n}\n");
+        String withBody = LiteEditSupport.addMethod(f, "I", "run", "void", null, null,
+                "go();", null);
+        assertTrue(withBody.contains("default void run()"), withBody);
+        String noBody = LiteEditSupport.addMethod(f, "I", "stop", "void", null, null, null, null);
+        assertTrue(noBody.contains("void stop();"), noBody);
+        // concrete class without body -> empty braces
+        Path g = javaFile("G.java", "class G {\n}\n");
+        String empty = LiteEditSupport.addMethod(g, "G", "m", "void", null, "public", null, null);
+        assertTrue(empty.contains("public void m() {"), empty);
+    }
 }

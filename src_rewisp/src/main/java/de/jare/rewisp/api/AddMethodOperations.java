@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -31,14 +30,11 @@ import static de.jare.rewisp.api.EditSupport.ctx;
 /**
  * {@code add_method}: adds a method to a class or interface. Spoon is used only for
  * pre-edit analysis (erasure collision check, auto-import, unresolved-type detection); the change
- * happens exclusively via OpenRewrite.
+ * happens via REWRITE Lite (de.jare.javaparser.lite).
  *
  * @author Janusch Rentenatus
  */
 final class AddMethodOperations {
-
-    /** Recipe-ID in application.yaml. */
-    private static final String RECIPE_ID = "add-method";
 
     private AddMethodOperations() {
     }
@@ -66,8 +62,8 @@ final class AddMethodOperations {
                 ctx("className", String.valueOf(className), "methodName", String.valueOf(methodName)));
     }
 
-    static EditResult add(EditManager editManager, RewriteEngine engine, EditPipeline pipeline, ProjectEntry entry,
-            AddMethodRequest request) throws IOException {
+    static EditResult add(de.jare.rewisp.ProjectManager manager, EditManager editManager, RewriteEngine engine,
+            EditPipeline pipeline, ProjectEntry entry, AddMethodRequest request) throws IOException {
         String className = request.className();
         String methodName = request.methodName();
         String returnType = request.returnType();
@@ -78,9 +74,6 @@ final class AddMethodOperations {
         EditPipeline.requireEditable(entry);
 
         validateInputs(className, methodName, returnType, parameters, modifiers, body);
-
-        EditSupport.requireEngine(engine, "add_method",
-                ctx("tool", "add_method", "className", className, "methodName", methodName));
 
         // ========== PHASE 1: SPOON PRE-ANALYSIS (read-only) ==========
         CtType<?> targetType = EditSupport.requireType(entry, className);
@@ -138,26 +131,23 @@ final class AddMethodOperations {
                             "suggestion", "Use fully qualified names (e.g. java.awt.Color) or load the dependency."));
         }
 
-        // ========== PHASE 2/3: OPENREWRITE EDIT + APPLY ==========
-        // N72: target relativization happens in EditSupport.singleTargetEdit
-
-        Map<String, String> params = new HashMap<>();
-        params.put("className", className);
-        params.put("methodName", methodName);
-        params.put("returnType", returnType);
-        params.put("parameters", parameters != null ? parameters : "");
-        params.put("modifiers", modifiers != null ? modifiers : "");
-        params.put("body", body != null ? body : "");
-        params.put("imports", String.join(",", importResult.importsToAdd()));
-
-        RewriteEdit edit = EditSupport.singleTargetEdit(RECIPE_ID, params, entry, targetFile, false, false,
-                ctx("className", className, "methodName", methodName),
-                "OpenRewrite produced no changes for method " + methodName + " on " + className + ".",
-                "The target class may not be found by the recipe. Verify className matches the source file.",
-                "add_method: " + className + "." + methodName
-                        + "(" + (parameters == null ? "" : parameters) + ") [OpenRewrite]");
-        return EditSupport.apply(pipeline, editManager, engine, entry, edit, request.dryRun(),
-                EditSupport.DEFAULT_COMPILE_HINT, importResult.importsToAdd());
+        // ========== PHASE 2/3: REWRITE-LITE EDIT + APPLY (OpenRewrite in der Edit-Schicht abgelöst) ==========
+        String newContent = de.jare.rewisp.lite.LiteEditSupport.addMethod(targetFile, className, methodName,
+                returnType, parameters, modifiers, body, importResult.importsToAdd());
+        var rewritten = new de.jare.rewisp.rewrite.RewrittenFile(newContent,
+                new de.jare.rewisp.snapshot.ContentHasher().sha256(newContent), "MODIFY");
+        var preview = new de.jare.rewisp.rewrite.RewriteResult(Map.of(targetFile, rewritten),
+                java.util.Set.of(), java.util.Set.of(), java.util.List.of());
+        if (request.dryRun()) {
+            return new EditResult(entry.name(), preview, null, true,
+                    entry.modulesDetected(), entry.modulesLoaded(), importResult.importsToAdd());
+        }
+        ProjectEntry updated = editManager.writeFile(entry, targetFile, newContent, null);
+        manager.updateEntry(updated);
+        editManager.logEdit("add_method (lite): " + className + "." + methodName
+                + "(" + (parameters == null ? "" : parameters) + ")");
+        return new EditResult(updated.name(), preview, null, false,
+                updated.modulesDetected(), updated.modulesLoaded(), importResult.importsToAdd());
     }
 
     // ========== Hilfsmethoden ==========

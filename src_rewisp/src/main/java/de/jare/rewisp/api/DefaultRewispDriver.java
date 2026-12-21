@@ -277,8 +277,8 @@ public class DefaultRewispDriver implements RewispDriver {
 
     @Override
     public EditResult addMethod(AddMethodRequest request) {
-        return editing(request.project(), entry -> AddMethodOperations.add(editManager(), engine, pipeline, entry,
-                request));
+        return editing(request.project(), entry -> AddMethodOperations.add(manager, editManager(), engine, pipeline,
+                entry, request));
     }
 
 
