@@ -108,7 +108,9 @@ public class JavaMcpServer {
             + "Single structural edits: the REWRITE tools (add_method, replace_method_body, rename_symbol, ...). "
             + "Bulk mechanical refactorings across many methods/classes: transform_project with a recipe "
             + "(see list_recipes), optionally with a 'pattern' (MethodMatcher-like signature syntax) so one "
-            + "recipe hits N targets — dryRun defaults to true.";
+            + "recipe hits N targets — dryRun defaults to true. "
+            + "Generated code (model-first generation) is merged with merge_generated: three-way structured "
+            + "merge against the sidecar .gen/<file>.base — user edits win, conflicts are reported per file.";
 
     private final ProjectManager projectManager = new ProjectManager();
     private final de.jare.rewisp.edit.EditManager editManager = new de.jare.rewisp.edit.EditManager();
@@ -329,6 +331,8 @@ public class JavaMcpServer {
                 // --- REWRITE-Transformationen (projekt-weit) ---
                 new ListRecipesTool(projectManager, rewriteEngine).build(),
                 new TransformProjectTool(projectManager, editManager, rewriteEngine).build(),
+                // --- Generator-Merges (REWRITE Lite three-way merge, TX-anbindung) ---
+                new de.jare.rewisp.tools.gen.MergeGeneratedTool(projectManager, editManager).build(),
                 // --- JSON editing (jsonCasted_edit edit server) ---
                 new JsonTools.Load(projectManager, jsonEditServer).build(),
                 new JsonTools.Sessions(projectManager, jsonEditServer).build(),

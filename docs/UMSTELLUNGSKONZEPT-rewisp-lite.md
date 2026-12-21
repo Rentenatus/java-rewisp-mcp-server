@@ -1,6 +1,6 @@
 # Umstellungskonzept: rewisp REWRITE-Schicht (OpenRewrite) → REWRITE Lite
 
-- **Status:** Phasen 1–5 umgesetzt und committed auf `feature/rewisp-lite` (Stand 2026-12-21; Phase 5 = harter Schnitt, Commit `bdd1289`: OpenRewrite inkl. aller OR-Rezepte und -Dependencies aus der Edit-Schicht entfernt, Suite grün: core 476, mcp 409 Tests, 0 Failures). Phase 6 (Merge-Integration) offen.
+- **Status:** Phasen 1–6 umgesetzt auf `feature/rewisp-lite` (Stand 2026-12-21; Phase 5 = harter Schnitt, Commit `bdd1289`; Phase 6 = `merge_generated` mit jc-`LiteThreeWayMerger` + TX-Anbindung). Suite grün: core 476, mcp 418 Tests, 0 Failures.
 - **Richtung:** **Spoon bleibt vollständig erhalten** (Load, Read-Tools, Pre-Analysis, `typecheck_project`, delombok, `EDIT_BREAKS_COMPILATION`-Validator). **Nur die REWRITE-Schicht (OpenRewrite) wird komplett durch REWRITE Lite abgelöst** — kein Fallback auf OR in der Edit-Schicht.
 - **Bezug:** `docs/ANFORDERUNG-rewisp-lite-parse-model.md` (Anforderung + Tool-Auswahl), jc `docs/concepts/lite-parse-model.md` (Implementierung, jc-Commit `723b7c1`, Suite 433/433), `Downloads/rewrite-lite-architektur.md` (Layer 1–3)
 - **Grundsatz:** Das Konzept lebt in *diesem* Repo (rewisp). In die anderen Team-Repos (jsonCasted, jsonCasted_edit, wjj) wird nicht committet.
@@ -33,7 +33,7 @@
 3. **Body-Edits:** ✅ `replace_method_body` als Offset-Splice auf `bodyStart/bodyEnd` (byte-exact); `edit_line` unverändert.
 4. **Rezept-Katalog:** ✅ `LiteRecipeCatalog` (10 Recipes inkl. `pattern:`-Signatur-Matcher via `LiteSignatureMatcher`), `transform_project`/`list_recipes` darauf umgestellt; externe YAML-Rezepte werden mit INVALID_PARAMS abgelehnt.
 5. **Harter Schnitt in der Edit-Schicht:** ✅ Commit `bdd1289` — OR-Artefakte, `rewrite/recipes/*`, `RewriteEdit`, Engine-Implementierung entfernt; kein OR-Fallback. Spoon vollständig erhalten.
-6. **Merge-Integration:** ⬜ Generator-Merges über `LiteThreeWayMerger`/`MergeEngine` an die TX-Schicht anbinden (Sidecar `.gen/*.base`). Offen — wartet auf jc-Lieferung (jc 1.1.2) bzw. Anbindung.
+6. **Merge-Integration:** ✅ Tool `merge_generated` (`GenMergeOperations` + `MergeGeneratedTool`): drei-Wege-Merge über jc `LiteThreeWayMerger` (jc 1.1.2) mit Sidecar `.gen/<rel>.base` im Projekt-Root. TX-anbindung: „theirs" ist der effektive Stand (Disk + Pending-Overlay via `EditSupport.readCurrent`), Schreiben über `EditPipeline.writeAll` (Fingerprint-Precheck, transaktionsgepuffert), D2-Compile-Check auf den gemergten Java-Dateien. Modi: `MERGE` (default, additiv, Body-Konflikte als KEEP_USER + Meldung), `WHOLESALE` (direktes Überschreiben, trotzdem compile-geprüft). Pro Datei Abbruch-Politik wie jc `MergeEngine` (unparseable → ERROR, alt kept). Tests: `MergeGeneratedToolTest` (9 Tests: additiv, Konflikt, wholesale, dryRun, CREATED+Sidecar, Pfad-Escape, unparseable, TX-Rollback, TX-Commit).
 
 ## 4. Risiken & Gegenmaßnahmen
 

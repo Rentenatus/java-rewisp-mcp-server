@@ -259,6 +259,12 @@ public class DefaultRewispDriver implements RewispDriver {
                 entry -> TransformProjectOperations.transform(manager, editManager(), engine, pipeline, entry, request));
     }
 
+    @Override
+    public GenMergeResult mergeGenerated(GenMergeRequest request) {
+        return editing(request.project(),
+                entry -> GenMergeOperations.merge(manager, editManager(), pipeline, entry, request));
+    }
+
 
     @Override
     public SignatureResult rewriteSignature(SignatureRequest request) {

@@ -128,6 +128,18 @@ public interface RewispDriver {
      */
     EditResult transformProject(TransformRequest request);
 
+    /**
+     * Merges generated artifacts into project files (three-way structured merge via REWRITE Lite,
+     * sidecar {@code .gen/<rel>.base}); transaction-aware: "theirs" is the effective content (disk +
+     * pending overlay), writes go through the TX layer with fingerprint precheck and D2 compile check.
+     * With {@code dryRun} nothing is written; the preview diff is returned.
+     *
+     * @throws RewispException {@code INVALID_PARAMS} (empty artifacts, unknown mode),
+     *                         {@code SECURITY_ERROR} (artifact path escapes the project),
+     *                         {@code EDIT_BREAKS_COMPILATION}, ...
+     */
+    GenMergeResult mergeGenerated(GenMergeRequest request);
+
 
     /**
      * Changes a method's signature (return type and/or parameters); with mode
@@ -501,6 +513,33 @@ public interface RewispDriver {
         public TransformRequest {
             parameters = parameters == null ? Map.of() : Map.copyOf(parameters);
             scopeFiles = scopeFiles == null ? List.of() : List.copyOf(scopeFiles);
+        }
+    }
+
+    /** One generated artifact of {@link #mergeGenerated}: path relative to the project root, content, mode. */
+    record GenArtifactSpec(String relativePath, String content, String mode) {
+        public GenArtifactSpec {
+            mode = mode == null || mode.isBlank() ? "MERGE" : mode;
+        }
+    }
+
+    /** Parameters of {@link #mergeGenerated}. */
+    record GenMergeRequest(String project, List<GenArtifactSpec> artifacts, boolean dryRun) {
+        public GenMergeRequest {
+            artifacts = artifacts == null ? List.of() : List.copyOf(artifacts);
+        }
+    }
+
+    /**
+     * Result of {@link #mergeGenerated}: per-file merge reports plus the usual preview/dry-run data.
+     */
+    record GenMergeResult(String project, de.jare.rewisp.rewrite.RewriteResult preview,
+            de.jare.rewisp.snapshot.ProjectSnapshot dryRunSnapshot, boolean dryRun,
+            List<FileMergeReport> files, int modulesDetected, int modulesLoaded) {
+
+        /** Per-file merge report (mirrors the jc {@code GenRunReport.FileReport} semantics). */
+        public record FileMergeReport(String relativePath, String status, String mode, List<String> conflicts,
+                boolean sidecarUpdated, String note) {
         }
     }
 
