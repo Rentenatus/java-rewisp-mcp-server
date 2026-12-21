@@ -185,4 +185,29 @@ class LiteEditSupportTest {
         assertTrue(cls.contains("@a.b.Foo(x=1)"), cls);
         assertTrue(edited.contains("@SuppressWarnings(\"unchecked\")"), edited);
     }
+
+    @Test
+    void moveClassDecl_replacesPackageLineByteExact() {
+        String src = "package a.b;\n\nclass C {\n    String s = \"x\";\n}\n";
+        String out = LiteEditSupport.moveClassDecl(src, "a.b", "c.d", java.util.List.of());
+        assertEquals("package c.d;\n\nclass C {\n    String s = \"x\";\n}\n", out);
+        // default package: Zeile entfernen
+        String out2 = LiteEditSupport.moveClassDecl("package a.b;\nclass C {}\n", "a.b", "", null);
+        assertEquals("class C {}\n", out2);
+        // Imports werden ergänzt
+        String out3 = LiteEditSupport.moveClassDecl(src, "a.b", "c.d", java.util.List.of("a.b.Helper"));
+        assertTrue(out3.contains("import a.b.Helper;"), out3);
+        assertTrue(out3.contains("package c.d;"), out3);
+    }
+
+    @Test
+    void retargetClassRefs_rewritesImportAndQualifiedUsage() {
+        String src = "package p;\nimport a.Old;\nclass U {\n    Old o;\n    a.Old q;\n}\n";
+        var upd = LiteEditSupport.retargetClassRefs(src, "a.Old", "b.New", "Old",
+                java.util.List.of(new LiteEditSupport.RefSite(4, 5), new LiteEditSupport.RefSite(5, 5)));
+        assertTrue(upd.content().contains("import b.New;"), upd.content());
+        assertTrue(upd.content().contains("b.New q;"), upd.content());
+        assertTrue(upd.needsImport(), "unqualified 'Old o' needs the import");
+        assertTrue(upd.content().contains("Old o;"), upd.content());
+    }
 }

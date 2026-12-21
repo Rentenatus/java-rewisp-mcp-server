@@ -138,7 +138,7 @@ final class RenameOperations {
         // Zieldatei: erst Referenz-Splices auf dem Original, dann Deklarations-Rename auf dem Lite-Modell
         // (Reihenfolge wichtig: das Lite-Reprint normalisiert das Format, danach gelten die
         // Spoon-Zeilen/-Spalten nicht mehr)
-        String targetSrc = pending.containsKey(targetKey) ? pending.get(targetKey) : Files.readString(targetFile);
+        String targetSrc = pending.containsKey(targetKey) ? pending.get(targetKey) : de.jare.rewisp.util.SourceFiles.readText(targetFile);
         String targetSpliced = LiteEditSupport
                 .renameAtReferences(targetSrc, oldName, newName,
                         sitesByFile.getOrDefault(targetKey, List.of()))
@@ -150,7 +150,7 @@ final class RenameOperations {
         // Weitere Dateien: byte-exakter Splice nur an den Referenz-Positionen
         for (Map.Entry<Path, List<LiteEditSupport.RefSite>> e : sitesByFile.entrySet()) {
             if (e.getKey().equals(targetKey) || !Files.isRegularFile(e.getKey())) continue;
-            String src = pending.containsKey(e.getKey()) ? pending.get(e.getKey()) : Files.readString(e.getKey());
+            String src = pending.containsKey(e.getKey()) ? pending.get(e.getKey()) : de.jare.rewisp.util.SourceFiles.readText(e.getKey());
             LiteEditSupport.RenameOccurrences occ =
                     LiteEditSupport.renameAtReferences(src, oldName, newName, e.getValue());
             if (occ.count() > 0) {

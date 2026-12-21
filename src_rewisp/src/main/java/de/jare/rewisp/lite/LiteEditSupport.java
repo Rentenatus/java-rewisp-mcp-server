@@ -6,7 +6,6 @@
 package de.jare.rewisp.lite;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -36,7 +35,7 @@ public final class LiteEditSupport {
 
     /** Parses one source file into the lite model (never throws on syntax errors — they become ERROR nodes). */
     public static LiteCompilationUnit parse(Path file) throws IOException {
-        String source = Files.readString(file);
+        String source = de.jare.rewisp.util.SourceFiles.readText(file);
         LiteCompilationUnit unit = JavaLiteParserService.parse(source);
         unit.setSourceFile(file.toString());
         return unit;
@@ -220,7 +219,7 @@ public final class LiteEditSupport {
      */
     public static String renameMember(Path file, String className, String oldName, String newName,
                                       String scope) throws IOException {
-        return renameMember(Files.readString(file), className, oldName, newName, scope);
+        return renameMember(de.jare.rewisp.util.SourceFiles.readText(file), className, oldName, newName, scope);
     }
 
     /** String-based variant of {@link #renameMember(Path, String, String, String, String)}. */
@@ -490,6 +489,113 @@ public final class LiteEditSupport {
         if (paren >= 0) s = s.substring(0, paren);
         int dot = s.lastIndexOf('.');
         return dot >= 0 ? s.substring(dot + 1) : s;
+    }
+
+    /**
+     * Sets the package declaration (move_class) — text-based splice, so the rest of the file
+     * stays byte-exact (charset/line-endings preserved); afterwards the given imports are inserted.
+     */
+    public static String moveClassDecl(Path file, String oldPackage, String newPackage,
+                                       List<String> importsToAdd) throws IOException {
+        return moveClassDecl(de.jare.rewisp.util.SourceFiles.readText(file), oldPackage, newPackage, importsToAdd);
+    }
+
+    /** String-based variant of {@link #moveClassDecl(Path, String, String, List)}. */
+    public static String moveClassDecl(String source, String oldPackage, String newPackage,
+                                       List<String> importsToAdd) {
+        if (oldPackage == null) oldPackage = "";
+        if (newPackage == null) newPackage = "";
+        String result = source;
+        if (!oldPackage.isEmpty()) {
+            String masked = maskLiteralsAndComments(source);
+            java.util.regex.Pattern p = java.util.regex.Pattern
+                    .compile("\\bpackage\\s+" + java.util.regex.Pattern.quote(oldPackage) + "\\s*;");
+            java.util.regex.Matcher m = p.matcher(masked);
+            if (m.find()) {
+                int end = m.end();
+                int lineEnd = end;
+                while (lineEnd < masked.length() && (masked.charAt(lineEnd) == ' '
+                        || masked.charAt(lineEnd) == '\t' || masked.charAt(lineEnd) == '\r')) lineEnd++;
+                if (lineEnd < masked.length() && masked.charAt(lineEnd) == '\n') lineEnd++;
+                String eol = masked.substring(end, lineEnd);
+                String repl = newPackage.isEmpty() ? "" : "package " + newPackage + ";" + eol;
+                result = result.substring(0, m.start()) + repl + result.substring(lineEnd);
+            }
+        } else if (!newPackage.isEmpty()) {
+            // default package -> named package: package line at the very top
+            result = "package " + newPackage + ";\n\n" + result;
+        }
+        return de.jare.rewisp.edit.SourceCodeUtils.insertImports(result, importsToAdd);
+    }
+
+    /** Result of retargeting class references after a move_class. */
+    public record ClassRefUpdate(String content, boolean needsImport, int count) { }
+
+    /**
+     * Retargets references to a moved class in one file: rewrites the import line
+     * ({@code import old.Fqn;} → {@code import new.Fqn;}, incl. static imports) and qualified
+     * usages of the old FQN at the given reference sites. Unqualified usages (simple name) are
+     * left as-is; when they occur and no import of the new FQN exists, {@code needsImport} is set.
+     */
+    public static ClassRefUpdate retargetClassRefs(String source, String oldFqn, String newFqn,
+                                                   String simpleName, List<RefSite> sites) {
+        String masked = maskLiteralsAndComments(source);
+        int n = masked.length();
+        List<Integer> lineStarts = new ArrayList<>();
+        lineStarts.add(0);
+        for (int i = 0; i < n; i++) {
+            if (masked.charAt(i) == '\n') lineStarts.add(i + 1);
+        }
+        List<int[]> edits = new ArrayList<>(); // {start, end, isImport}
+        List<String> replacements = new ArrayList<>();
+        java.util.regex.Pattern imp = java.util.regex.Pattern
+                .compile("\\bimport\\s+(?:static\\s+)?" + java.util.regex.Pattern.quote(oldFqn) + "\\b");
+        java.util.regex.Matcher im = imp.matcher(masked);
+        while (im.find()) {
+            edits.add(new int[] { im.start(), im.end() });
+            // nur den FQN-Teil ersetzen (static import a.Foo.CONST -> new.Foo.CONST)
+            int fqnStart = im.start() + im.group().indexOf(oldFqn);
+            replacements.add(newFqn);
+            // adjust: replace only fqn part — store separately
+            edits.set(edits.size() - 1, new int[] { fqnStart, fqnStart + oldFqn.length() });
+        }
+        java.util.regex.Pattern simple = java.util.regex.Pattern
+                .compile("\\b" + java.util.regex.Pattern.quote(simpleName) + "\\b");
+        java.util.regex.Pattern fqn = java.util.regex.Pattern
+                .compile(java.util.regex.Pattern.quote(oldFqn) + "\\b");
+        boolean needsImport = false;
+        if (sites != null) {
+            for (RefSite s : sites) {
+                if (s.line() < 1 || s.line() > lineStarts.size()) continue;
+                int lineStart = lineStarts.get(s.line() - 1);
+                int lineEnd = s.line() < lineStarts.size() ? lineStarts.get(s.line()) - 1 : n;
+                int from = Math.min(n, lineStart + Math.max(0, s.column() - 1));
+                java.util.regex.Matcher fm = fqn.matcher(masked);
+                fm.region(from, lineEnd);
+                if (fm.find()) {
+                    // qualifizierte Verwendung a.Foo -> new.Foo
+                    edits.add(new int[] { fm.start(), fm.end() });
+                    replacements.add(newFqn);
+                    continue;
+                }
+                java.util.regex.Matcher sm = simple.matcher(masked);
+                sm.region(from, lineEnd);
+                if (sm.find()) {
+                    char prev = sm.start() > 0 ? masked.charAt(sm.start() - 1) : '\0';
+                    if (prev != '.') {
+                        needsImport = true; // unqualifizierte Verwendung ohne Import
+                    }
+                }
+            }
+        }
+        if (edits.isEmpty() && !needsImport) {
+            return new ClassRefUpdate(source, false, 0);
+        }
+        StringBuilder sb = new StringBuilder(source);
+        for (int i = edits.size() - 1; i >= 0; i--) {
+            sb.replace(edits.get(i)[0], edits.get(i)[1], replacements.get(i));
+        }
+        return new ClassRefUpdate(sb.toString(), needsImport, edits.size());
     }
 
     /** A reference site: 1-based line and column where the accessed element starts. */
