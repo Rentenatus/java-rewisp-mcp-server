@@ -35,6 +35,20 @@ Detail report: [`review/DR-deep-review-2026-11-30.md`](review/DR-deep-review-202
 
 ---
 
+## Open from live session 2026-12-17 (jc/jce/wjj work, all reproduced with traceIds)
+
+Detail files: [`bugs/2026-12-17-*.md`](bugs/).
+
+| No. | Finding | Reference | Plan |
+|-----|---------|-----------|------|
+| N115 | `reload_java_project` fails hard on uncompilable source (PARSE_ERROR) and `edit_line` goes stale after every own write — multi-step structural edits blocked until external fix; sequential `edit_line` calls on the same file need a manual reload in between | bugs/2026-12-17-reload-fails-on-uncompilable-source-blocks-sequential-edits.md (t918ce, t6532f, t75cd5, t8010d) | lenient reload / self-refreshing fingerprint |
+| N116 | `replace_method_body` cannot target constructors (METHOD_NOT_FOUND when methodName = class name) | bugs/2026-12-17-replace-method-body-cannot-target-constructors.md (t10dfa) | scope "constructor" |
+| N117 | `add_field` with `final` rejected (EDIT_BREAKS_COMPILATION) until a ctor initializes it — no atomic field+ctor edit, no per-edit `validate:false` escape | bugs/2026-12-17-add-field-final-rejected-until-ctor-initializes.md (t9811) | auto ctor sync or validate flag |
+| N118 | `load_java_project(includeTests: true)` hard PARSE_ERROR when a test import (e.g. org.testng) is unresolvable — whole load fails instead of partial/lenient load | bugs/2026-12-17-load-java-project-includeTests-hard-parse-error.md (t4818) | lenient test loading |
+| N119 | `add_method` never adds `@Override` automatically (inconsistent with hand-written code; needed manual `add_annotation`) | bugs/2026-12-17-add-method-no-automatic-override-annotation.md | Spoon supertype check |
+
+---
+
 ## Open non-bug topics (for completeness)
 
 - **Performance:** Edits feel subjectively slow. Cause still to be measured —
