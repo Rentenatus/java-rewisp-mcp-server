@@ -57,3 +57,15 @@ Detail files: [`bugs/2026-12-17-*.md`](bugs/).
 - **Harness note (not a server bug):** The Vibe MCP harness shows the agent
   only `mcp_tool_error` without a body on tool errors — `traceId`/`logHint`
   are only accessible there via the log. Consider passing the body through.
+
+---
+
+## Open from bug handover (jc docs/bugs -> docs/bugs, via sync-to-rewisp.sh)
+
+Hinweis: `bugs/2026-12-10-edit-line-snapshot-lookup-absolute-vs-relative-keys.md` ist bereits als N97–N101 (DR:L-20…L-24) getrackt; `2026-12-10-edit-line-stale-line-numbers.md` siehe N121 (verwandt mit N115).
+
+| No. | Finding | Reference | Plan |
+|-----|---------|-----------|------|
+| N121 | Bug: `edit_line` zeilennummernbasiert ohne Stale-Schutz nach externen Änderungen (Schwere: mittel (Edit landet an falscher Zeile, Quelle wird korrupt)) | bugs/2026-12-10-edit-line-stale-line-numbers.md | — |
+| N122 | Unannehmlichkeit: `remove_member` defaultet `scope` auf "method" (Schwere: niedrig (UX)) | bugs/2026-12-10-remove-member-scope-defaults-to-method.md | — |
+| N123 | Bug: Testklassen werden nicht geladen — Edit-Tools nur für Haupt-Quellen (Schwere: mittel (Edit-Features für Tests unbenutzbar)) | bugs/2026-12-10-test-classes-not-loaded.md | — |
