@@ -49,44 +49,44 @@ final class EditLineOperations {
                     ctx("file", filePath));
         }
 
-        // Three-layer architecture: check file existence via snapshot (REWRITE layer)
-        ProjectState state = manager.getProjectState(entry.name());
+        // Three-layer architecture: check file existence via snapshot (REWRITE layer).
+        // effectiveSnapshot: dirty Files — z.B. nach dem eigenen writeFile — werden frisch
+        // von der Platte geholt, der Stale-Check laeuft konservativ ueber den Fingerprint
+        // (N115: eigene Writes bleiben ohne manuelles Reload editierbar, externe nicht).
+        var effective = manager.effectiveSnapshot(entry);
         Path root = PathUtils.canonical(entry.originalProjectDir());
         // In einer Transaktion hat der gepufferte Inhalt Vorrang vor Snapshot und Platte
         String pendingContent = file != null ? editManager.getPendingChanges().get(PathUtils.canonical(file)) : null;
         if (pendingContent == null
-                && (state == null || state.snapshot() == null
-                    || !EditManager.fileExistsInSnapshot(state.snapshot().files(), root, file))) {
+                && (effective == null
+                    || !EditManager.fileExistsInSnapshot(effective.files(), root, file))) {
             // Fallback to Files.exists for absolute paths outside project
             if (file != null && !Files.exists(file)) {
                 throw new RewispException(ErrorType.DOMAIN_ERROR, "File not found: " + file);
             }
         }
 
-        // Fail-closed bei stale Snapshot: Platte != Snapshot -> zeilennummernbasierter Edit
-        // wird abgelehnt (falsche Zeile würde überschrieben), es sei denn, expectedFingerprint
-        // passt zum aktuellen Platten-Fingerprint — dann wird frisch von Platte gelesen.
+        // Fail-closed bei stale Snapshot (N115): Platte wird gegen den zuletzt bekannten Stand
+        // geprueft — der Fingerprint wird nach Load UND nach jedem eigenen Write aktualisiert,
+        // daher bleiben eigene Writes ohne manuelles Reload editierbar (self-refresh), externe
+        // Aenderungen werden aber weiterhin abgelehnt, es sei denn, expectedFingerprint passt
+        // zum aktuellen Platten-Fingerprint — dann wird frisch von Platte gelesen.
         boolean readFromDisk = false;
-        if (pendingContent == null && file != null && Files.isRegularFile(file)
-                && state != null && state.snapshot() != null) {
-            var snap = EditManager.snapshotEntry(state.snapshot().files(), root, file);
-            if (snap != null && !snap.deleted() && snap.content() != null) {
-                String diskNorm = LineEndings.readNormalized(file);
-                String snapNorm = LineEndings.normalizeForMatch(snap.content());
-                if (!diskNorm.equals(snapNorm)) {
-                    String currentFp = de.jare.rewisp.edit.FingerprintValidator.currentFingerprint(entry, file);
-                    String exp = request.expectedFingerprint();
-                    if (exp == null || !exp.equals(currentFp)) {
-                        throw new RewispException(ErrorType.DOMAIN_ERROR,
-                                "Stale snapshot for '" + filePath + "': the file changed on disk since the last scan, "
-                                        + "so line " + lineNumber + " may no longer be the intended one. "
-                                        + "Call get_file_content (or reload_java_project) to refresh, then retry with "
-                                        + "expectedFingerprint=" + currentFp + ".",
-                                ctx("file", filePath, "lineNumber", lineNumber, "currentFingerprint", currentFp,
-                                        "suggestion", "get_file_content / reload_java_project, then pass expectedFingerprint"));
-                    }
-                    readFromDisk = true;
+        if (pendingContent == null && file != null && Files.isRegularFile(file)) {
+            // konservativ: nur Fingerprint-Vergleich (kein Hash-Rescue — der liegt in writeFile)
+            if (!de.jare.rewisp.edit.FingerprintValidator.matchesDisk(entry, file, null)) {
+                String currentFp = de.jare.rewisp.edit.FingerprintValidator.currentFingerprint(entry, file);
+                String exp = request.expectedFingerprint();
+                if (exp == null || !exp.equals(currentFp)) {
+                    throw new RewispException(ErrorType.DOMAIN_ERROR,
+                            "Stale snapshot for '" + filePath + "': the file changed on disk since the last scan, "
+                                    + "so line " + lineNumber + " may no longer be the intended one. "
+                                    + "Call get_file_content (or reload_java_project) to refresh, then retry with "
+                                    + "expectedFingerprint=" + currentFp + ".",
+                            ctx("file", filePath, "lineNumber", lineNumber, "currentFingerprint", currentFp,
+                                    "suggestion", "get_file_content / reload_java_project, then pass expectedFingerprint"));
                 }
+                readFromDisk = true;
             }
         }
 
@@ -97,8 +97,8 @@ final class EditLineOperations {
             fileContent = LineEndings.normalizeForMatch(pendingContent);
         } else if (readFromDisk) {
             fileContent = LineEndings.readNormalized(file);
-        } else if (file != null && state != null && state.snapshot() != null) {
-            fileContent = EditManager.getFileContentFromSnapshot(state.snapshot().files(), root, file);
+        } else if (file != null && effective != null) {
+            fileContent = EditManager.getFileContentFromSnapshot(effective.files(), root, file);
             if (fileContent != null) {
                 fileContent = LineEndings.normalizeForMatch(fileContent);
             } else {

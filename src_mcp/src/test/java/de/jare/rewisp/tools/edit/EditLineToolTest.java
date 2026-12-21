@@ -99,6 +99,23 @@ class EditLineToolTest {
         assertTrue(written.contains("int b1;"), written);
     }
 
+    /** N115: zwei edit_line-Aufrufe hintereinander (ohne externes Reload dazwischen) muessen gehen —
+     *  der Snapshot wird nach dem eigenen Write frisch von der Platte geholt (self-refresh). */
+    @Test
+    void twoSequentialEditsWithoutReload_work() throws Exception {
+        Path file = srcDir.resolve("S.java");
+        Files.writeString(file, "class S {\nint a;\nint b;\n}\n");
+        ProjectEntry entry = loadProject(file);
+
+        assertFalse(tool.handle(null, mockRequest(entry.name(), file.toString(), 2, "int a1;")).isError());
+        CallToolResult second = tool.handle(null, mockRequest(entry.name(), file.toString(), 3, "int b1;"));
+        assertFalse(second.isError(), second.content().toString());
+
+        String written = Files.readString(file);
+        assertTrue(written.contains("int a1;"), written);
+        assertTrue(written.contains("int b1;"), written);
+    }
+
     /** AP-1.9 / ED:E-48: nach eigenem Edit bleibt eine spaetere externe Aenderung erkennbar. */
     @Test
     void externalChangeAfterOwnEdit_isStillDetected() throws Exception {
