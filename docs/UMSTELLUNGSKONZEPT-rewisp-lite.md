@@ -21,8 +21,9 @@
 | `rename-symbol`, `move-class`, `add-field`, `add-method`, `remove-member`, `add/remove/edit-annotation`, `rewrite-signature`, `add-package` | POJO-Mutation auf Lite-Baum + `JavaLitePrinter`; `remove-member` transferiert `leadingComments`; Pre-Analysis bleibt Spoon |
 | `replace_method_body` | Offset-Splice auf `bodyRaw`-Extent (`bodyStart/bodyEnd`) — kein Gesamt-Reprint, Rest der Datei byte-ident |
 | `transform_project` + OR-Rezepte | neuer Lite-Rezept-Katalog auf Signatur-Pattern (MethodMatcher-ähnlich auf Signaturen); `list_recipes` bleibt Katalog-Tool |
-| Referenzen bei rename/remove | Layer 3: Regex über maskierten Rohtext + Signatur-Negativliste (heuristisch, im Ergebnis als „heuristisch" markiert); Spoon-`find_references` bleibt für typgesicherte Suche |
-| TX-Commit-Check (`EDIT_BREAKS_COMPILATION`) | bleibt Spoon-basiert (Spoon ist ja geblieben); zusätzlich Lite-Reparse des Edit-Ergebnisses als schneller Signatur-Check |
+| Referenzen bei rename/remove | **Spoon-typisiert** (Richtungsentscheid 2026-12-21: Spoon bleibt vollständig): `ReferenceFinder.find`/`findOverrides` liefern file:line:column, die Edits sind byte-exakte Splices an diesen Stellen (`LiteEditSupport.renameAtReferences`, maskierter Rohtext + `\b`-Pattern). Layer-3-Regex ist nur **Fallback** (kaputtes Modell, String-Literale via `StringLiteralScanner`, Kommentare). Klassen-Rename/move aktualisiert Importe pro referenzierender Datei (`retargetClassRefs`); `rewrite_signature` setzt TODO-Marker an typisierten Call-Sites |
+| Agent-Workflow bei Struktur-Edits | Nach rename/rewrite_signature/move_class zusätzlich `search_source` (grep-artige Textsuche, file:line) fahren, um String-Literale/Kommentare zu finden, die typisierte Suche nicht sieht; TODO-Marker aus `rewrite_signature` abarbeiten |
+| TX-Commit-Check (`EDIT_BREAKS_COMPILATION`) | bleibt Spoon-basiert (D2, `EditSupport.requireCompiles` vor jedem Write); kein Lite-Reparse-Check nötig |
 
 **Unberührt:** 11 SPOON-Tools, `edit_line`, 10 PROJECT-Tools, 6 TX-Tools, 13 `json_*`-Tools, `typecheck_project`, delombok.
 
@@ -39,7 +40,7 @@
 
 - **Formatierungsverlust bei Signatur-Edits** (Lite-Printer normalisiert das betroffene File): akzeptiert; byte-exact nur via Offset-Splice (`edit_line`, Body-Replace). Spoon-Validierung bleibt als Compile-Check.
 - **Layer-1-Fallen** (Text Blocks, `'}'`, Annotationen mit Klammern): Tokenizer-Masking ist im jc getestet; Restfehler landen als ERROR-Knoten — nie silent.
-- **Referenz-Updates werden heuristisch:** Layer-3-Usages mit Masking; Spoon-`find_references` bleibt als typgesicherte Variante.
+- **Referenz-Updates sind typisiert, nicht heuristisch:** Spoon liefert die Usages (`ReferenceFinder.find`/`findOverrides`), Lite splicet byte-exakt an diesen Positionen. Masking+Regex (`maskLiteralsAndComments`) nur als Fallback für String-Literale/Kommentare — siehe §2 Agent-Workflow.
 - **Zwei Strukturansichten (Spoon + Lite) während und nach der Umstellung:** Spoon bleibt authoritative für Read/Validate; Lite nur für Edits. Drift-Risiko dokumentieren; Tests vergleichen beide Sichten.
 
 ## 5. Offene Punkte
