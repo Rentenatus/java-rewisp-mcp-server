@@ -33,6 +33,25 @@ public final class LiteEditSupport {
     private LiteEditSupport() {
     }
 
+    /** All parse errors of the unit (unit level + type level, recursive) as human-readable messages. */
+    public static List<String> collectErrors(LiteCompilationUnit unit) {
+        List<String> out = new ArrayList<>();
+        for (de.jare.javaparser.lite.ErrorNode e : unit.getErrors()) {
+            out.add("offset " + e.getOffset() + ": " + e.getMessage());
+        }
+        collectTypeErrors(unit.getTypes(), out);
+        return out;
+    }
+
+    private static void collectTypeErrors(List<TypeDecl> types, List<String> out) {
+        for (TypeDecl t : types) {
+            for (de.jare.javaparser.lite.ErrorNode e : t.getErrors()) {
+                out.add(t.getName() + ": " + e.getMessage());
+            }
+            collectTypeErrors(t.getNestedTypes(), out);
+        }
+    }
+
     /** Parses one source file into the lite model (never throws on syntax errors — they become ERROR nodes). */
     public static LiteCompilationUnit parse(Path file) throws IOException {
         String source = de.jare.rewisp.util.SourceFiles.readText(file);

@@ -11,7 +11,6 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CopyOnWriteArrayList;
 
 import de.jare.rewisp.ProjectManager;
 import de.jare.rewisp.api.RewispDriver.AddClassRequest;
@@ -30,8 +29,8 @@ import static de.jare.rewisp.api.EditSupport.ctx;
 
 /**
  * {@code add_class}: creates a new class, enum, interface or abstract class. Spoon is used
- * only for pre-edit analysis (auto-import for the body). The generated source text is parsed with the
- * OpenRewrite JavaParser (validation) and written in normalized form; broken body code is rejected as
+ * only for pre-edit analysis (auto-import for the body). The generated source text is validated with the
+ * REWRITE-Lite parser (ERROR nodes) and written in normalized form; broken body code is rejected as
  * {@code PARSE_ERROR} before any file is touched.
  *
  * @author Janusch Rentenatus
@@ -154,36 +153,26 @@ final class AddClassOperations {
             }
         }
 
-        // ========== PHASE 2: OPENREWRITE CONTENT PIPELINE ==========
+        // ========== PHASE 2: REWRITE-LITE CONTENT PIPELINE (OpenRewrite abgelöst) ==========
         // Quelltext erzeugen (ClassSourceGenerator hält die Generierungs-Logik)
         ClassSourceGenerator recipe = new ClassSourceGenerator(packageName, className, type, body,
                 visibility.equals("public"));
         String sourceCode = recipe.generateSourceCode();
         String content = SourceCodeUtils.insertImports(sourceCode, importResult.importsToAdd());
 
-        // Validierung + Normalisierung durch den OpenRewrite-Parser: Fehlerhafter
-        // Body-Code wird abgelehnt, bevor irgendeine Datei geschrieben wird.
-        List<String> parseErrors = new CopyOnWriteArrayList<>();
-        org.openrewrite.InMemoryExecutionContext openRewriteCtx =
-                new org.openrewrite.InMemoryExecutionContext(t -> parseErrors.add(t.getMessage()));
-        org.openrewrite.java.JavaParser parser = org.openrewrite.java.JavaParser.fromJavaVersion().build();
-        var parsed = parser.parseInputs(
-                List.of(org.openrewrite.Parser.Input.fromString(
-                        Path.of(recipe.getRelativePath()), content)),
-                null, openRewriteCtx).toList();
+        // Validierung + Normalisierung durch den Lite-Parser: fehlerhafter Body-Code landet als
+        // ERROR-Knoten im Modell und wird abgelehnt, bevor irgendeine Datei geschrieben wird.
+        de.jare.javaparser.lite.LiteCompilationUnit parsedUnit =
+                de.jare.javaparser.lite.JavaLiteParserService.parse(content);
+        List<String> parseErrors = de.jare.rewisp.lite.LiteEditSupport.collectErrors(parsedUnit);
         if (!parseErrors.isEmpty()) {
             throw new RewispException(ErrorType.PARSE_ERROR,
-                    "Generated source does not compile: " + String.join("; ", parseErrors),
+                    "Generated source does not parse: " + String.join("; ", parseErrors),
                     ctx("packageName", packageName, "className", className,
                             "body", body != null ? body : "",
                             "suggestion", "Check the body for syntax errors."));
         }
-        if (parsed.isEmpty()) {
-            throw new RewispException(ErrorType.PARSE_ERROR,
-                    "Generated source could not be parsed.",
-                    ctx("packageName", packageName, "className", className));
-        }
-        String normalizedContent = ((org.openrewrite.SourceFile) parsed.get(0)).printAll();
+        String normalizedContent = de.jare.javaparser.lite.JavaLitePrinter.print(parsedUnit);
 
         // ========== D2: Ergebnis muss kompilieren, sonst wird nichts geschrieben ==========
         String notCompiling = manager.validateEditCompiles(entry,
@@ -207,7 +196,7 @@ final class AddClassOperations {
         entry = editManager.writeFile(entry, file, normalizedContent, null);
         manager.updateEntry(entry);
         editManager.logEdit("add_class: " + type + " " + packageName + "." + className
-                + " [OpenRewrite]");
+                + " [lite]");
 
         return new AddClassResult(entry.name(), false, file, normalizedContent, entry.modulesDetected(),
                 entry.modulesLoaded());
