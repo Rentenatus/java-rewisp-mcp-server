@@ -6,9 +6,8 @@
 package de.jare.rewisp.api;
 
 import java.io.IOException;
-import java.nio.file.Path;
-import java.util.HashMap;
 import java.util.Map;
+import java.nio.file.Path;
 
 import de.jare.rewisp.api.RewispDriver.AddFieldRequest;
 import de.jare.rewisp.api.RewispDriver.EditResult;
@@ -31,14 +30,12 @@ import static de.jare.rewisp.api.EditSupport.ctx;
  */
 final class AddFieldOperations {
 
-    /** Recipe-ID in application.yaml. */
-    private static final String RECIPE_ID = "add-field";
 
     private AddFieldOperations() {
     }
 
-    static EditResult add(EditManager editManager, RewriteEngine engine, EditPipeline pipeline, ProjectEntry entry,
-            AddFieldRequest request) throws IOException {
+    static EditResult add(de.jare.rewisp.ProjectManager manager, EditManager editManager, RewriteEngine engine,
+            EditPipeline pipeline, ProjectEntry entry, AddFieldRequest request) throws IOException {
         String className = request.className();
         String fieldName = request.fieldName();
         String type = request.type();
@@ -115,21 +112,21 @@ final class AddFieldOperations {
                             "suggestion", "Use fully qualified names (e.g. java.awt.Color) or load the dependency."));
         }
 
-        // ========== PHASE 2/3: OPENREWRITE EDIT + APPLY ==========
-        Map<String, String> params = new HashMap<>();
-        params.put("className", className);
-        params.put("fieldName", fieldName);
-        params.put("type", type);
-        params.put("modifiers", modifiers != null ? modifiers : "");
-        params.put("initializer", initializer != null ? initializer : "");
-        params.put("imports", String.join(",", importResult.importsToAdd()));
-
-        RewriteEdit edit = EditSupport.singleTargetEdit(RECIPE_ID, params, entry, targetFile, false, false,
-                ctx("className", className, "fieldName", fieldName),
-                "OpenRewrite produced no changes for field " + fieldName + " on " + className + ".",
-                "The target class may not be found by the recipe. Verify className matches the source file.",
-                "add_field: " + className + "." + fieldName + " (" + type + ") [OpenRewrite]");
-        return EditSupport.apply(pipeline, editManager, engine, entry, edit, request.dryRun(),
-                EditSupport.DEFAULT_COMPILE_HINT, importResult.importsToAdd());
+        // ========== PHASE 2/3: REWRITE-LITE EDIT + APPLY (OpenRewrite in der Edit-Schicht abgelöst) ==========
+        String newContent = de.jare.rewisp.lite.LiteEditSupport.addField(targetFile, className, fieldName, type,
+                modifiers, initializer, null, importResult.importsToAdd());
+        var rewritten = new de.jare.rewisp.rewrite.RewrittenFile(newContent,
+                new de.jare.rewisp.snapshot.ContentHasher().sha256(newContent), "MODIFY");
+        var preview = new de.jare.rewisp.rewrite.RewriteResult(Map.of(targetFile, rewritten),
+                java.util.Set.of(), java.util.Set.of(), java.util.List.of());
+        if (request.dryRun()) {
+            return new EditResult(entry.name(), preview, null, true,
+                    entry.modulesDetected(), entry.modulesLoaded(), importResult.importsToAdd());
+        }
+        ProjectEntry updated = editManager.writeFile(entry, targetFile, newContent, null);
+        manager.updateEntry(updated);
+        editManager.logEdit("add_field (lite): " + className + "." + fieldName);
+        return new EditResult(updated.name(), preview, null, false,
+                updated.modulesDetected(), updated.modulesLoaded(), importResult.importsToAdd());
     }
 }

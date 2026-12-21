@@ -15,6 +15,11 @@
 
     <dependencies>
         <dependency>
+            <groupId>de.jare.jsoncasted</groupId>
+            <artifactId>jsoncasted</artifactId>
+            <version>${jsoncasted.version}</version>
+        </dependency>
+        <dependency>
             <groupId>fr.inria.gforge.spoon</groupId>
             <artifactId>spoon-core</artifactId>
             <version>${spoon.version}</version>

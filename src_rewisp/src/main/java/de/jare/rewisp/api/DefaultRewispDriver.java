@@ -284,7 +284,7 @@ public class DefaultRewispDriver implements RewispDriver {
 
     @Override
     public EditResult addField(AddFieldRequest request) {
-        return editing(request.project(), entry -> AddFieldOperations.add(editManager(), engine, pipeline, entry,
+        return editing(request.project(), entry -> AddFieldOperations.add(manager, editManager(), engine, pipeline, entry,
                 request));
     }
 

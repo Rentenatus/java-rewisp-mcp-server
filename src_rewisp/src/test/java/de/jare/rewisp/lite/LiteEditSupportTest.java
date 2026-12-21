@@ -1,0 +1,73 @@
+/*
+ * MIT License
+ *
+ * Copyright (c) 2026 Janusch Rentenatus
+ */
+package de.jare.rewisp.lite;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import de.jare.javaparser.lite.LiteCompilationUnit;
+import de.jare.rewisp.api.RewispException;
+
+class LiteEditSupportTest {
+
+    @TempDir
+    Path tmp;
+
+    private Path javaFile(String name, String content) throws Exception {
+        Path f = tmp.resolve(name);
+        Files.writeString(f, content);
+        return f;
+    }
+
+    @Test
+    void parse_brokenCode_yieldsErrorNodesNotException() throws Exception {
+        Path f = javaFile("Broken.java", "class Broken {\n  void m( {\n    int x = ;\n  }\n}\n");
+        LiteCompilationUnit unit = LiteEditSupport.parse(f);
+        assertNotNull(unit);
+        assertTrue(!unit.getErrors().isEmpty() || unit.getTypes().get(0).getErrors().size() > 0,
+                "parse errors must surface as ERROR nodes");
+    }
+
+    @Test
+    void addField_appendsAndPrints() throws Exception {
+        Path f = javaFile("Cfg.java", "package p;\nclass Cfg {\n    int a;\n}\n");
+        String out = LiteEditSupport.addField(f, "p.Cfg", "timeout", "int", "private", "5000", null, null);
+        assertTrue(out.contains("private int timeout = 5000;"), out);
+        assertTrue(out.contains("int a;"), out);
+    }
+
+    @Test
+    void addField_withIndex_insertsAtPosition() throws Exception {
+        Path f = javaFile("Cfg2.java", "class Cfg2 {\n    int a;\n    int b;\n}\n");
+        String out = LiteEditSupport.addField(f, "Cfg2", "first", "int", null, null, 0, null);
+        assertTrue(out.indexOf("first") < out.indexOf("int a;"), out);
+    }
+
+    @Test
+    void addField_duplicate_failsHard() throws Exception {
+        Path f = javaFile("Cfg3.java", "class Cfg3 {\n    int a;\n}\n");
+        RewispException e = assertThrows(RewispException.class,
+                () -> LiteEditSupport.addField(f, "Cfg3", "a", "int", null, null, null, null));
+        assertEquals("FIELD_EXISTS", e.code());
+    }
+
+    @Test
+    void findType_nestedByDollarName() throws Exception {
+        Path f = javaFile("Outer.java", "class Outer {\n    class Inner {}\n}\n");
+        LiteCompilationUnit unit = LiteEditSupport.parse(f);
+        assertNotNull(LiteEditSupport.findType(unit, "Outer$Inner"));
+        assertNotNull(LiteEditSupport.findType(unit, "Outer.Inner"));
+        assertNotNull(LiteEditSupport.findType(unit, "Outer"));
+    }
+}
