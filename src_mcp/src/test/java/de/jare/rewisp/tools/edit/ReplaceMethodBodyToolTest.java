@@ -303,7 +303,7 @@ class ReplaceMethodBodyToolTest {
         String description = tool.toolDescription();
         assertTrue(description.contains("REWRITE"));
         assertTrue(description.contains("Replace the entire body"));
-        assertTrue(description.contains("OpenRewrite"));
+        assertTrue(description.contains("REWRITE Lite"));
     }
 
     @Test

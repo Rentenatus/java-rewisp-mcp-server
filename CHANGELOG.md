@@ -12,6 +12,16 @@ Conventions:
 
 ## Unreleased
 
+### 2026-12-21 — 9 Bugs aus docs/bugs/ behoben (N115–N119 + 4 Archiv-Nachzügler), docs/bugs/ geleert
+
+- **N115 edit_line self-refresh (`098f183`):** Stale-Check vergleicht konservativ den Fingerprint gegen die Platte (eigene Writes aktualisieren ihn in `EditManager.writeFile`) — sequentielle `edit_line`-Edits am selben File brauchen kein manuelles Reload mehr; externe Änderungen bleiben fail-closed. Neuer `FingerprintValidator.matchesDisk`; Content-Read über `effectiveSnapshot`. Test: `EditLineToolTest.twoSequentialEditsWithoutReload_work` (15/15 grün).
+- **N115 reload lenient (`1ffa6a7`):** `reload_java_project(lenient=true)` — bei PARSE_ERROR bleibt das alte Spoon-Modell, Text-Snapshot + Fingerprints werden von der Platte refresht, Warnung in der Ausgabe; danach kann `edit_line` den kaputten Zwischenzustand reparieren. `ProjectEntry.withFingerprints`, `ProjectOperations.ReloadOutcome`, `ReloadResult.warnings`. Test: `ReloadLenientTest`.
+- **N116 replace_method_body für Konstruktoren (`fa3cfda`):** methodName = Klassenname oder `<init>`; Spoon-Kandidaten via `TypeFilter(CtConstructor)`, `paramsMatch`/`listAvailableSignatures` auf `CtExecutable`; Lite-Seite matcht `isConstructor()`. Tests: `replaceBodyOfConstructorByClassName/ByInitName` (17/17 grün).
+- **N117 add_field final (`1f895b4`):** neues `validate=false` pro Edit (überspringt den D2-Compile-Check für diesen einen Edit); Ablehnung bei `final` ohne Initializer enthält jetzt einen Ctor-Hinweis (`replace_method_body` mit methodName = Klassenname). Test: `finalFieldWithoutInitializer_rejectedWithCtorHint_unlessValidateFalse` (10/10 grün).
+- **N118 includeTests lenient (`1a11f94`):** `load_java_project(includeTests:"lenient")` — Load mit Test-Quellen schlägt fehl (z.B. unaufloesbarer Test-Import) → automatischer Retry ohne Test-Quellen + `warning` im JSON-Output (`ProjectManager.lenientTestWarning`). Test: `LoadIncludeTestsLenientTest`.
+- **N119 add_method @Override (`6664c76`):** Spoon-Supertyp-Walk (Name + Erasure) → `@Override` automatisch, abschaltbar via `autoOverride=false`. Tests: `addMethodOverridingSupertypeGetsOverrideAnnotation`, `addMethodWithoutSupertypeMatchGetsNoOverride` (13/13 grün).
+- **Archiv:** die 4 Findings vom 2026-12-10 (Fixes `14b7ccd`, `dd2c49d`, `e060e43`, `8cbd6d6`) waren bereits gefixt, ihre Write-ups in `docs/bugs/` wurden jetzt entfernt; alle 9 Write-ups sind damit aus `docs/bugs/` verschwunden (Regel: Ordner bleibt leer, Archiv hier).
+
 ### 2026-12-10 — 4 Findings aus docs/bugs/ behoben
 
 - **edit_line Snapshot-Lookup bei absoluten Pfaden (DR:L-20…L-24):** Snapshot-Keys sind projekt-root-relativ; `EditManager.snapshotKey()` kanonisiert jetzt beide Seiten (inkl. 8.3-Kurzpfaden) und `snapshotEntry()`/`fileExistsInSnapshot()`/`getFileContentFromSnapshot()` haben root-bewusste Overloads — absolute und relative Pfade matchen gleichermaßen. Fix `14b7ccd`.

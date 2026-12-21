@@ -35,17 +35,17 @@ Detail report: [`review/DR-deep-review-2026-11-30.md`](review/DR-deep-review-202
 
 ---
 
-## Open from live session 2026-12-17 (jc/jce/wjj work, all reproduced with traceIds)
+## Resolved from live session 2026-12-17 (all fixed 2026-12-21, archived in CHANGELOG.md)
 
-Detail files: [`bugs/2026-12-17-*.md`](bugs/).
+| No. | Finding | Fix |
+|-----|---------|-----|
+| N115 | `reload_java_project` fails hard on uncompilable source; `edit_line` stale after own write | `098f183` (edit_line self-refresh via fingerprint stale check) + `1ffa6a7` (`reload_java_project lenient=true`: old model kept, text snapshot + fingerprints refreshed) |
+| N116 | `replace_method_body` cannot target constructors | `fa3cfda` (methodName = class name or `<init>`) |
+| N117 | `add_field` with `final` rejected until ctor initializes; no per-edit escape | `1f895b4` (`validate=false` per edit + ctor hint in the rejection) |
+| N118 | `load_java_project(includeTests:true)` hard PARSE_ERROR on unresolvable test imports | `1a11f94` (`includeTests:"lenient"` — retry without test sources + warning) |
+| N119 | `add_method` never adds `@Override` automatically | `6664c76` (Spoon supertype check, `autoOverride` default true) |
 
-| No. | Finding | Reference | Plan |
-|-----|---------|-----------|------|
-| N115 | `reload_java_project` fails hard on uncompilable source (PARSE_ERROR) and `edit_line` goes stale after every own write — multi-step structural edits blocked until external fix; sequential `edit_line` calls on the same file need a manual reload in between | bugs/2026-12-17-reload-fails-on-uncompilable-source-blocks-sequential-edits.md (t918ce, t6532f, t75cd5, t8010d) | lenient reload / self-refreshing fingerprint |
-| N116 | `replace_method_body` cannot target constructors (METHOD_NOT_FOUND when methodName = class name) | bugs/2026-12-17-replace-method-body-cannot-target-constructors.md (t10dfa) | scope "constructor" |
-| N117 | `add_field` with `final` rejected (EDIT_BREAKS_COMPILATION) until a ctor initializes it — no atomic field+ctor edit, no per-edit `validate:false` escape | bugs/2026-12-17-add-field-final-rejected-until-ctor-initializes.md (t9811) | auto ctor sync or validate flag |
-| N118 | `load_java_project(includeTests: true)` hard PARSE_ERROR when a test import (e.g. org.testng) is unresolvable — whole load fails instead of partial/lenient load | bugs/2026-12-17-load-java-project-includeTests-hard-parse-error.md (t4818) | lenient test loading |
-| N119 | `add_method` never adds `@Override` automatically (inconsistent with hand-written code; needed manual `add_annotation`) | bugs/2026-12-17-add-method-no-automatic-override-annotation.md | Spoon supertype check |
+The four 2026-12-10 findings (edit_line snapshot keys / stale guard, remove_member scope, includeTests) were fixed 2026-12-10 (`14b7ccd`, `dd2c49d`, `e060e43`, `8cbd6d6`) and archived in CHANGELOG.md; their write-ups in `bugs/` were removed 2026-12-21.
 
 ---
 
