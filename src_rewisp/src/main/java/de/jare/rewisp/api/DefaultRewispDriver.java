@@ -263,7 +263,7 @@ public class DefaultRewispDriver implements RewispDriver {
     @Override
     public SignatureResult rewriteSignature(SignatureRequest request) {
         RewriteSignatureOperations.requireValidMode(request);
-        return editing(request.project(), entry -> RewriteSignatureOperations.rewrite(editManager(), engine,
+        return editing(request.project(), entry -> RewriteSignatureOperations.rewrite(manager, editManager(), engine,
                 pipeline, entry, request));
     }
 

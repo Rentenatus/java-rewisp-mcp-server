@@ -6,9 +6,10 @@
 package de.jare.rewisp.api;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -19,12 +20,17 @@ import de.jare.rewisp.api.RewispDriver.SignatureRequest;
 import de.jare.rewisp.api.RewispDriver.SignatureResult;
 import de.jare.rewisp.edit.AutoImportResolver;
 import de.jare.rewisp.edit.EditManager;
+import de.jare.rewisp.lite.LiteEditSupport;
 import de.jare.rewisp.model.ErrorType;
 import de.jare.rewisp.model.ProjectEntry;
 import de.jare.rewisp.rewrite.RewriteEngine;
+import de.jare.rewisp.rewrite.RewrittenFile;
+import de.jare.rewisp.rewrite.RewriteResult;
 import de.jare.rewisp.rewrite.recipes.RecipeSupport;
+import de.jare.rewisp.snapshot.ContentHasher;
 import de.jare.rewisp.util.JavaNames;
 import de.jare.rewisp.util.PathUtils;
+import de.jare.rewisp.util.SourceFiles;
 
 import spoon.reflect.declaration.CtMethod;
 import spoon.reflect.declaration.CtType;
@@ -34,19 +40,11 @@ import static de.jare.rewisp.api.EditSupport.ctx;
 /**
  * {@code rewrite_signature}: changes return type and/or parameters of a method. Spoon is used only for
  * pre-edit analysis (method existence, overload exclusion, auto-import, caller counting); the change happens
- * exclusively via OpenRewrite.
+ * via REWRITE Lite (de.jare.javaparser.lite), caller TODO markers as typed text splices.
  *
  * @author Janusch Rentenatus
  */
 final class RewriteSignatureOperations {
-
-    /** Recipe-ID in application.yaml. */
-    private static final String RECIPE_ID = "rewrite-signature";
-
-    /** Hint of the compile check: this tool has its own escape hatch with {@code allowBreakingChanges}. */
-    private static final String COMPILE_HINT =
-            "Pass allowBreakingChanges=true to apply it anyway (callers stay broken until you fix them), "
-                    + "or disable the check with -Dedit.validate=false.";
 
     private RewriteSignatureOperations() {
     }
@@ -65,8 +63,9 @@ final class RewriteSignatureOperations {
         }
     }
 
-    static SignatureResult rewrite(EditManager editManager, RewriteEngine engine, EditPipeline pipeline,
-            ProjectEntry entry, SignatureRequest request) throws IOException {
+    static SignatureResult rewrite(de.jare.rewisp.ProjectManager manager, EditManager editManager,
+            RewriteEngine engine, EditPipeline pipeline, ProjectEntry entry, SignatureRequest request)
+            throws IOException {
         String className = request.className();
         String methodName = request.methodName();
         String newReturnType = request.newReturnType();
@@ -86,9 +85,6 @@ final class RewriteSignatureOperations {
             throw new RewispException(ErrorType.INVALID_PARAMS, bad,
                     ctx("className", className, "methodName", String.valueOf(methodName)));
         }
-
-        EditSupport.requireEngine(engine, "rewrite_signature",
-                ctx("tool", "rewrite_signature", "className", className, "methodName", methodName));
 
         // ========== PHASE 1: SPOON PRE-ANALYSIS (read-only) ==========
         CtType<?> targetType = EditSupport.requireType(entry, className);
@@ -154,33 +150,60 @@ final class RewriteSignatureOperations {
                             "suggestion", "Use fully qualified names (e.g. java.awt.Color) or load the dependency."));
         }
 
-        // ========== PHASE 2/3: OPENREWRITE EDIT + APPLY ==========
-        // Caller-Updates brauchen das gesamte Projekt im Scope
-        Set<Path> scopePaths = "signature_and_callers".equals(mode)
-                ? Set.of()
-                : Set.of(PathUtils.relativizeFromRoot(entry.originalProjectDir(), targetFile));
+        // ========== PHASE 2/3: REWRITE-LITE EDIT + APPLY (OpenRewrite in der Edit-Schicht abgelöst) ==========
+        Map<Path, String> pending = editManager.getPendingChanges();
+        Path targetKey = PathUtils.canonical(targetFile);
+        Map<Path, String> writes = new LinkedHashMap<>();
 
-        Map<String, String> params2 = new HashMap<>();
-        params2.put("className", className);
-        params2.put("methodName", methodName);
-        params2.put("newReturnType", newReturnType != null ? newReturnType : "");
-        // Fehlender Schluessel = Parameter unveraendert; "" hiesse "alle Parameter loeschen"
-        if (newParameters != null) {
-            params2.put("newParameters", newParameters);
+        // Caller-TODO-Marker (signature_and_callers): typisierte Referenz-Sites als Text-Splice
+        List<ReferenceFinder.Reference> refs = "signature_and_callers".equals(mode)
+                ? ReferenceFinder.find(entry.model(), targetType, methodName, "method", null,
+                        entry.originalProjectDir())
+                : List.of();
+        Map<Path, List<LiteEditSupport.RefSite>> sitesByFile = new LinkedHashMap<>();
+        for (ReferenceFinder.Reference r : refs) {
+            if (r.file() == null || r.line() <= 0) continue;
+            Path f = PathUtils.canonical(entry.originalProjectDir().resolve(r.file()));
+            sitesByFile.computeIfAbsent(f, k -> new ArrayList<>())
+                    .add(new LiteEditSupport.RefSite(r.line(), r.column()));
         }
-        params2.put("mode", mode);
-        params2.put("imports", String.join(",", importResult.importsToAdd()));
+        for (Map.Entry<Path, List<LiteEditSupport.RefSite>> e : sitesByFile.entrySet()) {
+            if (e.getKey().equals(targetKey) || !Files.isRegularFile(e.getKey())) continue;
+            String src = pending.containsKey(e.getKey()) ? pending.get(e.getKey())
+                    : SourceFiles.readText(e.getKey());
+            String marked = LiteEditSupport.markCallers(src, methodName, e.getValue());
+            if (!marked.equals(src)) {
+                writes.put(e.getKey(), marked);
+            }
+        }
 
-        RewriteEdit edit = new RewriteEdit(RECIPE_ID, params2, scopePaths,
-                "signature_and_callers".equals(mode), true,
-                ctx("className", className, "methodName", methodName),
-                "OpenRewrite produced no changes rewriting signature of " + methodName + ".",
-                "The method may not be found by the recipe.",
-                "rewrite_signature: " + className + "." + methodName + " -> "
-                        + retType + " " + methodName + "(" + params + ") [OpenRewrite]");
-        if (request.allowBreakingChanges()) edit = edit.withoutCompileCheck();
-        EditResult result = EditSupport.apply(pipeline, editManager, engine, entry, edit, request.dryRun(),
-                COMPILE_HINT, importResult.importsToAdd());
+        // Zieldatei: erst TODO-Marker splicen (Spoon-Positionen gelten fuer den Originaltext),
+        // dann Signatur-Rewrite auf dem Lite-Modell
+        String targetSrc = pending.containsKey(targetKey) ? pending.get(targetKey) : SourceFiles.readText(targetFile);
+        String targetMarked = LiteEditSupport.markCallers(targetSrc, methodName,
+                sitesByFile.getOrDefault(targetKey, List.of()));
+        String targetContent = LiteEditSupport.rewriteSignature(targetMarked, className, methodName,
+                newReturnType, newParameters, importResult.importsToAdd());
+        writes.put(targetFile, targetContent);
+
+        Map<Path, RewrittenFile> changed = new LinkedHashMap<>();
+        ContentHasher hasher = new ContentHasher();
+        for (Map.Entry<Path, String> e : writes.entrySet()) {
+            changed.put(e.getKey(), new RewrittenFile(e.getValue(), hasher.sha256(e.getValue()), "MODIFY"));
+        }
+        RewriteResult previewResult = new RewriteResult(changed, Set.of(), Set.of(), List.of());
+        EditResult result;
+        if (request.dryRun()) {
+            result = new EditResult(entry.name(), previewResult, null, true,
+                    entry.modulesDetected(), entry.modulesLoaded(), importResult.importsToAdd());
+        } else {
+            entry = pipeline.writeAll(entry, editManager, writes);
+            editManager.logEdit("rewrite_signature (lite): " + className + "." + methodName + " -> "
+                    + retType + " " + methodName + "(" + params + ")");
+            manager.markDirty(entry.name());
+            result = new EditResult(entry.name(), previewResult, null, false,
+                    entry.modulesDetected(), entry.modulesLoaded(), importResult.importsToAdd());
+        }
         return new SignatureResult(result.project(), false, oldParams, retType + " " + methodName + "(" + params + ")",
                 mode, callersUpdated, result);
     }

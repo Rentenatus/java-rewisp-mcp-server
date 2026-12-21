@@ -286,22 +286,7 @@ public final class LiteEditSupport {
         boolean ctor = methodName.equals(t.getName());
 
         // Param-Liste parsen
-        List<de.jare.javaparser.lite.ParamDecl> params = new ArrayList<>();
-        if (parameters != null && !parameters.isBlank()) {
-            for (String p : de.jare.rewisp.edit.SourceCodeUtils.splitTopLevelCommas(parameters)) {
-                String frag = p.trim();
-                int sp = frag.lastIndexOf(' ');
-                if (sp < 0) {
-                    throw new RewispException(ErrorType.INVALID_PARAMS,
-                            "Invalid parameter (expected 'Type name'): '" + frag + "'",
-                            Map.of("className", className, "methodName", methodName, "parameter", frag));
-                }
-                de.jare.javaparser.lite.ParamDecl pd = new de.jare.javaparser.lite.ParamDecl();
-                pd.setType(frag.substring(0, sp).trim());
-                pd.setName(frag.substring(sp + 1).trim());
-                params.add(pd);
-            }
-        }
+        List<de.jare.javaparser.lite.ParamDecl> params = parseParams(parameters, className, methodName);
 
         // Duplikat-Pruefung (Name + Erasure der Param-Typen)
         for (de.jare.javaparser.lite.MethodDecl existing : t.getMethods()) {
@@ -489,6 +474,105 @@ public final class LiteEditSupport {
         if (paren >= 0) s = s.substring(0, paren);
         int dot = s.lastIndexOf('.');
         return dot >= 0 ? s.substring(dot + 1) : s;
+    }
+
+    /** Parses a comma-separated parameter list like {@code "int count, String label"} into ParamDecls. */
+    private static List<de.jare.javaparser.lite.ParamDecl> parseParams(String parameters, String className,
+                                                                       String methodName) {
+        List<de.jare.javaparser.lite.ParamDecl> params = new ArrayList<>();
+        if (parameters == null || parameters.isBlank()) return params;
+        for (String p : de.jare.rewisp.edit.SourceCodeUtils.splitTopLevelCommas(parameters)) {
+            String frag = p.trim();
+            int sp = frag.lastIndexOf(' ');
+            if (sp < 0) {
+                throw new RewispException(ErrorType.INVALID_PARAMS,
+                        "Invalid parameter (expected 'Type name'): '" + frag + "'",
+                        Map.of("className", className, "methodName", methodName, "parameter", frag));
+            }
+            de.jare.javaparser.lite.ParamDecl pd = new de.jare.javaparser.lite.ParamDecl();
+            pd.setType(frag.substring(0, sp).trim());
+            pd.setName(frag.substring(sp + 1).trim());
+            params.add(pd);
+        }
+        return params;
+    }
+
+    /**
+     * Rewrites return type and/or parameters of a method on the lite model and returns the printed
+     * file content. {@code null} return type / parameters leave that part unchanged.
+     */
+    public static String rewriteSignature(Path file, String className, String methodName,
+                                          String newReturnType, String newParameters,
+                                          List<String> importsToAdd) throws IOException {
+        return rewriteSignature(de.jare.rewisp.util.SourceFiles.readText(file), className, methodName,
+                newReturnType, newParameters, importsToAdd);
+    }
+
+    /** String-based variant of {@link #rewriteSignature(Path, String, String, String, String, List)}. */
+    public static String rewriteSignature(String source, String className, String methodName,
+                                          String newReturnType, String newParameters,
+                                          List<String> importsToAdd) {
+        LiteCompilationUnit unit = JavaLiteParserService.parse(source);
+        TypeDecl t = findType(unit, className);
+        if (t == null) {
+            throw new RewispException(ErrorType.TYPE_NOT_FOUND,
+                    "Class not found in lite model: " + className, Map.of("className", className));
+        }
+        de.jare.javaparser.lite.MethodDecl m = null;
+        for (de.jare.javaparser.lite.MethodDecl cand : t.getMethods()) {
+            if (cand.getName().equals(methodName)) { m = cand; break; }
+        }
+        if (m == null) {
+            throw new RewispException(ErrorType.METHOD_NOT_FOUND,
+                    "Method '" + methodName + "' not found in " + t.getName(),
+                    Map.of("className", className, "methodName", methodName));
+        }
+        if (newReturnType != null && !newReturnType.isBlank() && !m.isConstructor()) {
+            m.setReturnType(newReturnType.trim());
+        }
+        if (newParameters != null) {
+            m.setParams(parseParams(newParameters, className, methodName));
+        }
+        if (importsToAdd != null && !importsToAdd.isEmpty()) {
+            List<ImportDecl> imports = new ArrayList<>(unit.getImports());
+            for (String imp : importsToAdd) {
+                if (imports.stream().noneMatch(i -> i.getName().equals(imp))) {
+                    ImportDecl id = new ImportDecl();
+                    id.setName(imp);
+                    imports.add(id);
+                }
+            }
+            unit.setImports(imports);
+        }
+        return JavaLitePrinter.print(unit);
+    }
+
+    /**
+     * Inserts a {@code // TODO: signature of <method> changed - review arguments} comment line
+     * (with the line's indentation) before every line that contains one of the given call sites.
+     * Text splice on the raw source — comments/strings are irrelevant here because the sites come
+     * from the typed Spoon reference search.
+     */
+    public static String markCallers(String source, String methodName, List<RefSite> sites) {
+        if (sites == null || sites.isEmpty()) return source;
+        List<Integer> lineStarts = new ArrayList<>();
+        lineStarts.add(0);
+        for (int i = 0; i < source.length(); i++) {
+            if (source.charAt(i) == '\n') lineStarts.add(i + 1);
+        }
+        java.util.TreeSet<Integer> lines = new java.util.TreeSet<>();
+        for (RefSite s : sites) {
+            if (s.line() >= 1 && s.line() <= lineStarts.size()) lines.add(s.line());
+        }
+        StringBuilder sb = new StringBuilder(source);
+        for (int line : lines.descendingSet()) {
+            int ls = lineStarts.get(line - 1);
+            int i = ls;
+            while (i < source.length() && (source.charAt(i) == ' ' || source.charAt(i) == '\t')) i++;
+            String indent = source.substring(ls, i);
+            sb.insert(ls, indent + "// TODO: signature of " + methodName + " changed - review arguments\n");
+        }
+        return sb.toString();
     }
 
     /**

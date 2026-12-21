@@ -210,4 +210,28 @@ class LiteEditSupportTest {
         assertTrue(upd.needsImport(), "unqualified 'Old o' needs the import");
         assertTrue(upd.content().contains("Old o;"), upd.content());
     }
+
+    @Test
+    void rewriteSignature_changesReturnTypeAndParams() throws Exception {
+        Path f = javaFile("S.java", "class S {\n    Object get(int id) { return null; }\n}\n");
+        String out = LiteEditSupport.rewriteSignature(f, "S", "get", "String", "String key, int idx", null);
+        assertTrue(out.contains("String get(String key, int idx)"), out);
+        assertTrue(!out.contains("Object get("), out);
+        // null -> unverändert
+        String out2 = LiteEditSupport.rewriteSignature(f, "S", "get", null, null, null);
+        assertTrue(out2.contains("Object get(int id)"), out2);
+    }
+
+    @Test
+    void markCallers_insertsTodoAtSiteLines() {
+        String src = "class E {\n  void handle(int x) {}\n  void caller() { handle(42); }\n}\n";
+        String out = LiteEditSupport.markCallers(src, "handle",
+                java.util.List.of(new LiteEditSupport.RefSite(3, 20)));
+        assertTrue(out.contains("// TODO: signature of handle changed - review arguments"), out);
+        assertTrue(out.contains("handle(42);"), out);
+        // idempotent pro Zeile: zweite Site auf derselben Zeile -> nur ein Marker
+        String out2 = LiteEditSupport.markCallers(src, "handle",
+                java.util.List.of(new LiteEditSupport.RefSite(3, 20), new LiteEditSupport.RefSite(3, 25)));
+        assertEquals(1, out2.split("TODO: signature of handle", -1).length - 1);
+    }
 }
