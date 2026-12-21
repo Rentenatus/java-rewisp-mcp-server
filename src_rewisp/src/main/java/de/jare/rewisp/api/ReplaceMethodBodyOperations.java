@@ -7,6 +7,7 @@ package de.jare.rewisp.api;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -21,8 +22,10 @@ import de.jare.rewisp.model.ProjectEntry;
 import de.jare.rewisp.rewrite.RewriteEngine;
 import de.jare.rewisp.util.JavaNames;
 
-import spoon.reflect.declaration.CtMethod;
+import spoon.reflect.declaration.CtConstructor;
+import spoon.reflect.declaration.CtExecutable;
 import spoon.reflect.declaration.CtType;
+import spoon.reflect.visitor.filter.TypeFilter;
 
 import static de.jare.rewisp.api.EditSupport.ctx;
 
@@ -74,22 +77,32 @@ final class ReplaceMethodBodyOperations {
                     ctx("className", className, "methodName", methodName));
         }
 
-        // Methoden-Existenz + Signatur-Disambiguierung
-        List<CtMethod<?>> candidates = targetType.getMethods().stream()
-                .filter(m -> m.getSimpleName().equals(methodName))
-                .collect(Collectors.toList());
+        // Methoden-Existenz + Signatur-Disambiguierung; N116: methodName == Klassenname oder
+        // "<init>" adressiert Konstruktoren (Spoon fuehrt sie nicht als CtMethod)
+        boolean ctorRequested = methodName.equals(targetType.getSimpleName()) || "<init>".equals(methodName);
+        List<CtExecutable<?>> ctorCandidates = new ArrayList<>();
+        for (CtConstructor<?> c : targetType.getElements(new TypeFilter<>(CtConstructor.class))) {
+            ctorCandidates.add(c);
+        }
+        List<? extends CtExecutable<?>> candidates = ctorRequested
+                ? ctorCandidates
+                : targetType.getMethods().stream()
+                        .filter(m -> m.getSimpleName().equals(methodName))
+                        .collect(Collectors.toList());
         if (candidates.isEmpty()) {
             throw new RewispException(ErrorType.METHOD_NOT_FOUND,
-                    "No method named '" + methodName + "' found in class " + targetType.getSimpleName(),
+                    "No " + (ctorRequested ? "constructor" : "method") + " named '" + methodName
+                            + "' found in class " + targetType.getSimpleName(),
                     ctx("className", className, "methodName", methodName));
         }
-        CtMethod<?> target;
+        CtExecutable<?> target;
         if (signature != null && !signature.isBlank()) {
             List<String> sigParams = SourceCodeUtils.splitTopLevelCommas(signature);
             target = candidates.stream().filter(m -> paramsMatch(m, sigParams)).findFirst().orElse(null);
             if (target == null) {
                 throw new RewispException(ErrorType.SIGNATURE_NOT_FOUND,
-                        "No method matching signature '" + methodName + "(" + signature + ")' found in class "
+                        "No " + (ctorRequested ? "constructor" : "method") + " matching signature '"
+                                + methodName + "(" + signature + ")' found in class "
                                 + targetType.getSimpleName() + ". Available: " + listAvailableSignatures(candidates),
                         ctx("className", className, "methodName", methodName, "signature", signature));
             }
@@ -97,15 +110,16 @@ final class ReplaceMethodBodyOperations {
             target = candidates.get(0);
         } else {
             throw new RewispException(ErrorType.OVERLOADED_METHOD,
-                    "Multiple methods named '" + methodName + "' found. Specify signature. Available: "
+                    "Multiple " + (ctorRequested ? "constructors" : "methods") + " named '" + methodName
+                            + "' found. Specify signature. Available: "
                             + listAvailableSignatures(candidates),
                     ctx("className", className, "methodName", methodName,
                             "suggestion", "Provide the 'signature' parameter to disambiguate."));
         }
         if (target.getBody() == null) {
             throw new RewispException(ErrorType.NO_BODY,
-                    "Method '" + methodName + "' has no body (abstract or interface method). "
-                            + "Cannot replace body of a method without one.",
+                    (ctorRequested ? "Constructor '" : "Method '") + methodName + "' has no body. "
+                            + "Cannot replace the body of an element without one.",
                     ctx("className", className, "methodName", methodName));
         }
 
@@ -142,13 +156,13 @@ final class ReplaceMethodBodyOperations {
 
     // ========== SPOON PRE-ANALYSIS Helpers ==========
 
-    /** Compares the parameter types of a method with a signature list. */
-    private static boolean paramsMatch(CtMethod<?> method, List<String> sigParams) {
-        if (method.getParameters().size() != sigParams.size()) return false;
+    /** Compares the parameter types of a method/constructor with a signature list. */
+    private static boolean paramsMatch(spoon.reflect.declaration.CtExecutable<?> exec, List<String> sigParams) {
+        if (exec.getParameters().size() != sigParams.size()) return false;
         for (int i = 0; i < sigParams.size(); i++) {
             String expected = eraseType(sigParams.get(i));
-            String actual = method.getParameters().get(i).getType() != null
-                    ? method.getParameters().get(i).getType().getSimpleName() : "";
+            String actual = exec.getParameters().get(i).getType() != null
+                    ? exec.getParameters().get(i).getType().getSimpleName() : "";
             if (!actual.equals(expected)) return false;
         }
         return true;
@@ -166,7 +180,7 @@ final class ReplaceMethodBodyOperations {
         return t;
     }
 
-    private static String listAvailableSignatures(List<CtMethod<?>> methods) {
+    private static String listAvailableSignatures(List<? extends spoon.reflect.declaration.CtExecutable<?>> methods) {
         return methods.stream()
                 .map(m -> m.getParameters().stream()
                         .map(p -> p.getType() != null ? p.getType().getSimpleName() : "?")

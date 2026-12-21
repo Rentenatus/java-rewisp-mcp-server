@@ -717,16 +717,20 @@ public final class LiteEditSupport {
         }
         List<String> sigParams = signature == null || signature.isBlank()
                 ? List.of() : de.jare.rewisp.edit.SourceCodeUtils.splitTopLevelCommas(signature);
+        // N116: methodName == simple class name or "<init>" addresses the constructor
+        boolean ctorRequested = methodName.equals(t.getName()) || "<init>".equals(methodName);
         de.jare.javaparser.lite.MethodDecl m = null;
         for (de.jare.javaparser.lite.MethodDecl cand : t.getMethods()) {
-            if (!cand.getName().equals(methodName)) continue;
+            boolean nameHit = cand.getName().equals(methodName)
+                    || (ctorRequested && cand.isConstructor());
+            if (!nameHit) continue;
             if (!sigParams.isEmpty() && !signatureMatches(cand, sigParams)) continue;
             m = cand;
             break;
         }
         if (m == null) {
             throw new RewispException(ErrorType.METHOD_NOT_FOUND,
-                    "Method '" + methodName + "' not found in " + t.getName(),
+                    (ctorRequested ? "Constructor '" : "Method '") + methodName + "' not found in " + t.getName(),
                     Map.of("className", className, "methodName", methodName));
         }
         if (m.getBodyStart() < 0) {
