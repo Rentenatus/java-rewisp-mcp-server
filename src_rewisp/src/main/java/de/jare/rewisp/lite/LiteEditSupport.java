@@ -373,6 +373,125 @@ public final class LiteEditSupport {
         return JavaLitePrinter.print(unit);
     }
 
+    /**
+     * Adds, edits or removes an annotation on a class, method or field of the target type on the
+     * lite model and returns the printed file content.
+     *
+     * @param mode       "add", "edit" or "remove"
+     * @param annotation annotation name (simple or qualified, without '@')
+     * @param attributes raw attribute text for add/edit, e.g. {@code value="x", since="1.0"}
+     *                   (blank = no parentheses)
+     */
+    public static String editAnnotation(Path file, String className, String targetType, String targetName,
+                                        String mode, String annotation, String attributes) throws IOException {
+        LiteCompilationUnit unit = parse(file);
+        TypeDecl t = findType(unit, className);
+        if (t == null) {
+            throw new RewispException(ErrorType.TYPE_NOT_FOUND,
+                    "Class not found in lite model: " + className, Map.of("className", className));
+        }
+        List<String> annotations;
+        switch (targetType == null ? "" : targetType) {
+            case "class" -> annotations = t.getAnnotations();
+            case "method" -> {
+                de.jare.javaparser.lite.MethodDecl m = null;
+                for (de.jare.javaparser.lite.MethodDecl cand : t.getMethods()) {
+                    if (cand.getName().equals(targetName)) { m = cand; break; }
+                }
+                if (m == null) {
+                    throw new RewispException(ErrorType.TARGET_NOT_FOUND,
+                            "Method '" + targetName + "' not found in " + t.getName(),
+                            Map.of("className", className, "targetName", String.valueOf(targetName)));
+                }
+                annotations = m.getAnnotations();
+            }
+            case "field" -> {
+                FieldDecl f = null;
+                for (FieldDecl cand : t.getFields()) {
+                    if (cand.getName().equals(targetName)) { f = cand; break; }
+                }
+                if (f == null) {
+                    throw new RewispException(ErrorType.TARGET_NOT_FOUND,
+                            "Field '" + targetName + "' not found in " + t.getName(),
+                            Map.of("className", className, "targetName", String.valueOf(targetName)));
+                }
+                annotations = f.getAnnotations();
+            }
+            default -> throw new RewispException(ErrorType.INVALID_TARGET_TYPE,
+                    "targetType must be 'class', 'method', or 'field'",
+                    Map.of("targetType", String.valueOf(targetType), "validTypes", "class, method, field"));
+        }
+        List<String> updated = new ArrayList<>(annotations);
+        String ann = "@" + annotation
+                + (attributes == null || attributes.isBlank() ? "" : "(" + attributes.trim() + ")");
+        int idx = indexOfAnnotation(updated, annotation);
+        switch (mode) {
+            case "add" -> {
+                if (idx >= 0) {
+                    throw new RewispException(ErrorType.DUPLICATE_ANNOTATION,
+                            "Target already has annotation @" + annotation + ".",
+                            Map.of("className", className, "targetType", targetType,
+                                    "annotation", annotation));
+                }
+                updated.add(ann);
+            }
+            case "edit" -> {
+                if (idx < 0) {
+                    throw new RewispException(ErrorType.ANNOTATION_NOT_FOUND,
+                            "Annotation '@" + annotation + "' not found.",
+                            Map.of("className", className, "targetType", targetType,
+                                    "annotation", annotation));
+                }
+                updated.set(idx, ann);
+            }
+            case "remove" -> {
+                if (idx < 0) {
+                    throw new RewispException(ErrorType.ANNOTATION_NOT_FOUND,
+                            "Annotation '@" + annotation + "' not found.",
+                            Map.of("className", className, "targetType", targetType,
+                                    "annotation", annotation));
+                }
+                updated.remove(idx);
+            }
+            default -> throw new RewispException(ErrorType.INVALID_PARAMS,
+                    "mode must be 'add', 'edit' or 'remove'", Map.of("mode", mode));
+        }
+        switch (targetType) {
+            case "class" -> t.setAnnotations(updated);
+            case "method" -> {
+                for (de.jare.javaparser.lite.MethodDecl cand : t.getMethods()) {
+                    if (cand.getName().equals(targetName)) { cand.setAnnotations(updated); break; }
+                }
+            }
+            case "field" -> {
+                for (FieldDecl cand : t.getFields()) {
+                    if (cand.getName().equals(targetName)) { cand.setAnnotations(updated); break; }
+                }
+            }
+            default -> { }
+        }
+        return JavaLitePrinter.print(unit);
+    }
+
+    /** Index of the annotation whose simple name matches (raw text like {@code @Foo("x")}), -1 if absent. */
+    private static int indexOfAnnotation(List<String> annotations, String annotation) {
+        String search = simpleName(annotation);
+        for (int i = 0; i < annotations.size(); i++) {
+            if (simpleName(annotations.get(i)).equals(search)) return i;
+        }
+        return -1;
+    }
+
+    /** Simple name of a raw annotation string or plain name: {@code @a.b.Foo("x")} → {@code Foo}. */
+    private static String simpleName(String raw) {
+        String s = raw.trim();
+        if (s.startsWith("@")) s = s.substring(1);
+        int paren = s.indexOf('(');
+        if (paren >= 0) s = s.substring(0, paren);
+        int dot = s.lastIndexOf('.');
+        return dot >= 0 ? s.substring(dot + 1) : s;
+    }
+
     /** A reference site: 1-based line and column where the accessed element starts. */
     public record RefSite(int line, int column) { }
 

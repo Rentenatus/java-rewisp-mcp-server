@@ -162,4 +162,27 @@ class LiteEditSupportTest {
         String empty = LiteEditSupport.addMethod(g, "G", "m", "void", null, "public", null, null);
         assertTrue(empty.contains("public void m() {"), empty);
     }
+
+    @Test
+    void editAnnotation_addEditRemoveOnMethodAndClass() throws Exception {
+        Path f = javaFile("A.java", "class A {\n    int x;\n    void m() {}\n}\n");
+        String added = LiteEditSupport.editAnnotation(f, "A", "method", "m", "add", "Deprecated", null);
+        assertTrue(added.contains("@Deprecated"), added);
+        assertTrue(added.contains("void m()"), added);
+        String edited = LiteEditSupport.editAnnotation(f, "A", "method", "m", "add", "SuppressWarnings",
+                "\"unchecked\"");
+        // edit on the file that now has @Deprecated via raw source
+        String src = "class A {\n    @Deprecated\n    void m() {}\n}\n";
+        Path f2 = javaFile("A2.java", src);
+        String edited2 = LiteEditSupport.editAnnotation(f2, "A", "method", "m", "edit", "Deprecated",
+                "since=\"2\"");
+        assertTrue(edited2.contains("@Deprecated(since=\"2\")"), edited2);
+        String removed = LiteEditSupport.editAnnotation(f2, "A", "method", "m", "remove", "Deprecated", null);
+        assertTrue(!removed.contains("@Deprecated"), removed);
+        assertTrue(removed.contains("void m()"), removed);
+        // class target
+        String cls = LiteEditSupport.editAnnotation(f, "A", "class", null, "add", "a.b.Foo", "x=1");
+        assertTrue(cls.contains("@a.b.Foo(x=1)"), cls);
+        assertTrue(edited.contains("@SuppressWarnings(\"unchecked\")"), edited);
+    }
 }

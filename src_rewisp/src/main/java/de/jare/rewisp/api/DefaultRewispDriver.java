@@ -298,21 +298,21 @@ public class DefaultRewispDriver implements RewispDriver {
 
     @Override
     public EditResult addAnnotation(AddAnnotationRequest request) {
-        return editing(request.project(), entry -> AnnotationOperations.add(editManager(), engine, pipeline, entry,
+        return editing(request.project(), entry -> AnnotationOperations.add(manager, editManager(), engine, pipeline, entry,
                 request));
     }
 
 
     @Override
     public EditResult editAnnotation(EditAnnotationRequest request) {
-        return editing(request.project(), entry -> AnnotationOperations.edit(editManager(), engine, pipeline, entry,
+        return editing(request.project(), entry -> AnnotationOperations.edit(manager, editManager(), engine, pipeline, entry,
                 request));
     }
 
 
     @Override
     public EditResult removeAnnotation(RemoveAnnotationRequest request) {
-        return editing(request.project(), entry -> AnnotationOperations.remove(editManager(), engine, pipeline, entry,
+        return editing(request.project(), entry -> AnnotationOperations.remove(manager, editManager(), engine, pipeline, entry,
                 request));
     }
 
