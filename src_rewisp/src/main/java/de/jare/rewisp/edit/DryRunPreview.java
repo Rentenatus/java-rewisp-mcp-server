@@ -35,8 +35,7 @@ public final class DryRunPreview {
     public static void append(StringBuilder sb, RewriteResult result, ProjectSnapshot base) {
         for (Map.Entry<Path, RewrittenFile> e : result.changedFiles().entrySet()) {
             sb.append("  modify ").append(e.getKey()).append('\n');
-            FileSnapshot old = base != null ? base.files().get(e.getKey()) : null;
-            String before = old != null ? old.content() : "";
+            String before = oldContent(base, e.getKey());
             appendDiff(sb, before, e.getValue().content());
         }
         for (Path rel : result.deletedFiles()) {
@@ -45,6 +44,23 @@ public final class DryRunPreview {
         for (Path rel : result.createdFiles()) {
             sb.append("  create ").append(rel).append('\n');
         }
+    }
+
+    /**
+     * Old content of {@code key} in the snapshot. Snapshot keys are relative to the project root while
+     * rewrite results may carry absolute paths, so a direct lookup is tried first and a path-suffix match
+     * as fallback.
+     */
+    private static String oldContent(ProjectSnapshot base, Path key) {
+        if (base == null) return "";
+        FileSnapshot direct = base.files().get(key);
+        if (direct != null) return direct.content();
+        String suffix = key.toString().replace('\\', '/');
+        for (Map.Entry<Path, FileSnapshot> e : base.files().entrySet()) {
+            String k = e.getKey().toString().replace('\\', '/');
+            if (suffix.equals(k) || suffix.endsWith("/" + k)) return e.getValue().content();
+        }
+        return "";
     }
 
     /**

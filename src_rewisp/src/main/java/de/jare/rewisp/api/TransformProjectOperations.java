@@ -105,6 +105,7 @@ final class TransformProjectOperations {
             changed.put(e.getKey(), new RewrittenFile(e.getValue(), hasher.sha256(e.getValue()), "MODIFY"));
         }
         RewriteResult previewResult = new RewriteResult(changed, outcome.deletes(), Set.of(), List.of());
+        EditSupport.requireCompiles(pipeline, entry, previewResult, Map.of(), EditSupport.DEFAULT_COMPILE_HINT);
 
         if (request.dryRun()) {
             return new EditResult(entry.name(), previewResult, null, true,

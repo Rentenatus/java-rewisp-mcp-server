@@ -24,11 +24,6 @@ class WarmupTest {
     }
 
     @Test
-    void runWithAnEngineAlsoExecutesARecipe() {
-        assertTrue(Warmup.run(de.jare.rewisp.testsupport.RewriteTestSupport.newEngine()));
-    }
-
-    @Test
     void startReturnsADaemonThreadAndCanBeDisabled() throws Exception {
         String old = System.getProperty("warmup");
         try {

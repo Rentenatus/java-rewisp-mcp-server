@@ -99,7 +99,7 @@ public class RenameSymbolTool extends BaseEditTool {
 
         String oldName = arg(request, "oldName");
         StringBuilder sb = new StringBuilder();
-        sb.append("Renamed: ").append(oldName).append(" -> ").append(arg(request, "newName")).append(" [OpenRewrite]\n");
+        sb.append("Renamed: ").append(oldName).append(" -> ").append(arg(request, "newName")).append(" [lite]\n");
         sb.append("Declarations renamed: ").append(result.declarationsRenamed()).append("\n");
         sb.append("Callers updated: ").append(result.callersUpdated()).append("\n");
         sb.append("Files changed: ").append(result.changedFiles()).append("\n");

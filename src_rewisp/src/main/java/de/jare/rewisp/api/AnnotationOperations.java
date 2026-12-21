@@ -14,6 +14,7 @@ import de.jare.rewisp.api.RewispDriver.EditAnnotationRequest;
 import de.jare.rewisp.api.RewispDriver.RemoveAnnotationRequest;
 import de.jare.rewisp.api.RewispDriver.AddAnnotationRequest;
 import de.jare.rewisp.api.RewispDriver.EditResult;
+import de.jare.rewisp.edit.AutoImportResolver;
 import de.jare.rewisp.edit.EditManager;
 import de.jare.rewisp.model.ErrorType;
 import de.jare.rewisp.model.ProjectEntry;
@@ -83,12 +84,24 @@ final class AnnotationOperations {
             throw new RewispException(analysisError[0], analysisError[1], errCtx);
         }
 
+        // Auto-Import fuer qualifizierte Annotationsnamen (a.MyAnno -> @MyAnno + import a.MyAnno;)
+        String annToWrite = annotation;
+        java.util.List<String> annImports = new java.util.ArrayList<>();
+        if (annotation != null && annotation.contains(".")) {
+            var annImport = new AutoImportResolver().resolve(entry, type, annotation, null);
+            if (annImport.unresolvedTypes().isEmpty()) {
+                annImports.addAll(annImport.importsToAdd());
+                if (!annImports.contains(annotation)) annImports.add(annotation);
+                annToWrite = annotation.substring(annotation.lastIndexOf('.') + 1);
+            }
+        }
+
         // ========== PHASE 2/3: REWRITE-LITE EDIT + APPLY (OpenRewrite in der Edit-Schicht abgelöst) ==========
-        String newContent = de.jare.rewisp.lite.LiteEditSupport.editAnnotation(targetFile, className, targetType,
-                targetName, "add", annotation, attributes);
-        return applyLite(manager, editManager, entry, targetFile, newContent, request.dryRun(),
-                "add_annotation (lite): @" + annotation + " on " + targetType
-                        + (targetName != null ? " " + targetName : "") + " in " + className);
+        String newContent = de.jare.rewisp.lite.LiteEditSupport.editAnnotation(EditSupport.readCurrent(editManager, targetFile),
+                className, targetType, targetName, "add", annToWrite, attributes, annImports);
+        return applyLite(pipeline, manager, editManager, entry, targetFile, newContent, request.dryRun(),
+                "add_annotation (lite): @" + annToWrite + " on " + targetType
+                        + (targetName != null ? " " + targetName : "") + " in " + className, annImports);
     }
 
     /**
@@ -231,12 +244,12 @@ final class AnnotationOperations {
         }
 
         // ========== PHASE 2/3: REWRITE-LITE EDIT + APPLY (OpenRewrite in der Edit-Schicht abgelöst) ==========
-        String newContent = de.jare.rewisp.lite.LiteEditSupport.editAnnotation(file, className, targetType,
-                targetName, "edit", annotation, newAttributes);
-        return applyLite(manager, editManager, entry, file, newContent, request.dryRun(),
+        String newContent = de.jare.rewisp.lite.LiteEditSupport.editAnnotation(EditSupport.readCurrent(editManager, file),
+                className, targetType, targetName, "edit", annotation, newAttributes, null);
+        return applyLite(pipeline, manager, editManager, entry, file, newContent, request.dryRun(),
                 "edit_annotation (lite): @" + annotation + " attributes=[" + newAttributes
                         + "] on " + targetType + (targetName != null ? " " + targetName : "")
-                        + " in " + className);
+                        + " in " + className, java.util.List.of());
     }
 
     /**
@@ -335,29 +348,31 @@ final class AnnotationOperations {
         }
 
         // ========== PHASE 2/3: REWRITE-LITE EDIT + APPLY (OpenRewrite in der Edit-Schicht abgelöst) ==========
-        String newContent = de.jare.rewisp.lite.LiteEditSupport.editAnnotation(file, className, targetType,
-                targetName, "remove", annotation, null);
-        return applyLite(manager, editManager, entry, file, newContent, request.dryRun(),
+        String newContent = de.jare.rewisp.lite.LiteEditSupport.editAnnotation(EditSupport.readCurrent(editManager, file),
+                className, targetType, targetName, "remove", annotation, null, null);
+        return applyLite(pipeline, manager, editManager, entry, file, newContent, request.dryRun(),
                 "remove_annotation (lite): removed @" + annotation + " from " + targetType
-                        + (targetName != null ? " " + targetName : "") + " in " + className);
+                        + (targetName != null ? " " + targetName : "") + " in " + className, java.util.List.of());
     }
 
     /** Shared Lite-apply helper: builds the preview result and writes via EditManager (unless dry run). */
-    private static EditResult applyLite(de.jare.rewisp.ProjectManager manager, EditManager editManager,
-            ProjectEntry entry, Path file, String newContent, boolean dryRun, String logDesc) throws IOException {
+    private static EditResult applyLite(EditPipeline pipeline, de.jare.rewisp.ProjectManager manager,
+            EditManager editManager, ProjectEntry entry, Path file, String newContent, boolean dryRun,
+            String logDesc, java.util.List<String> importsAdded) throws IOException {
         var rewritten = new de.jare.rewisp.rewrite.RewrittenFile(newContent,
                 new de.jare.rewisp.snapshot.ContentHasher().sha256(newContent), "MODIFY");
         var preview = new de.jare.rewisp.rewrite.RewriteResult(Map.of(file, rewritten),
                 java.util.Set.of(), java.util.Set.of(), java.util.List.of());
+        EditSupport.requireCompiles(pipeline, entry, preview, Map.of(), EditSupport.DEFAULT_COMPILE_HINT);
         if (dryRun) {
             return new EditResult(entry.name(), preview, null, true,
-                    entry.modulesDetected(), entry.modulesLoaded(), java.util.List.of());
+                    entry.modulesDetected(), entry.modulesLoaded(), importsAdded);
         }
         ProjectEntry updated = editManager.writeFile(entry, file, newContent, null);
         manager.updateEntry(updated);
         editManager.logEdit(logDesc);
         return new EditResult(updated.name(), preview, null, false,
-                updated.modulesDetected(), updated.modulesLoaded(), java.util.List.of());
+                updated.modulesDetected(), updated.modulesLoaded(), importsAdded);
     }
 
     // ==================== gemeinsame Hilfen ====================

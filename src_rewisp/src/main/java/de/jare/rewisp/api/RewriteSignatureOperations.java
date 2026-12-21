@@ -20,13 +20,13 @@ import de.jare.rewisp.api.RewispDriver.SignatureRequest;
 import de.jare.rewisp.api.RewispDriver.SignatureResult;
 import de.jare.rewisp.edit.AutoImportResolver;
 import de.jare.rewisp.edit.EditManager;
+import de.jare.rewisp.edit.SourceCodeUtils;
 import de.jare.rewisp.lite.LiteEditSupport;
 import de.jare.rewisp.model.ErrorType;
 import de.jare.rewisp.model.ProjectEntry;
 import de.jare.rewisp.rewrite.RewriteEngine;
 import de.jare.rewisp.rewrite.RewrittenFile;
 import de.jare.rewisp.rewrite.RewriteResult;
-import de.jare.rewisp.rewrite.recipes.RecipeSupport;
 import de.jare.rewisp.snapshot.ContentHasher;
 import de.jare.rewisp.util.JavaNames;
 import de.jare.rewisp.util.PathUtils;
@@ -192,6 +192,11 @@ final class RewriteSignatureOperations {
             changed.put(e.getKey(), new RewrittenFile(e.getValue(), hasher.sha256(e.getValue()), "MODIFY"));
         }
         RewriteResult previewResult = new RewriteResult(changed, Set.of(), Set.of(), List.of());
+        if (!request.allowBreakingChanges()) {
+            EditSupport.requireCompiles(pipeline, entry, previewResult, Map.of(),
+                    "Pass allowBreakingChanges=true to apply it anyway (callers stay broken until you fix them), "
+                            + "or disable the check with -Dedit.validate=false.");
+        }
         EditResult result;
         if (request.dryRun()) {
             result = new EditResult(entry.name(), previewResult, null, true,
@@ -221,12 +226,12 @@ final class RewriteSignatureOperations {
         if (normalizeType(requested).equals(normalizeType(actual.toString()))) return true;
         // ohne Generics angegeben: Vergleich auf den Simple-Namen
         return requested.indexOf('<') < 0
-                && RecipeSupport.eraseType(requested).equals(actual.getSimpleName());
+                && SourceCodeUtils.eraseType(requested).equals(actual.getSimpleName());
     }
 
     /** Same parameter list (type via erasure, name exact; whitespace and packages irrelevant). */
     private static boolean sameParameters(String requested, CtMethod<?> method) {
-        List<String> wanted = RecipeSupport.splitTopLevel(requested);
+        List<String> wanted = SourceCodeUtils.splitTopLevelCommas(requested);
         var actual = method.getParameters();
         if (wanted.size() != actual.size()) return false;
         for (int i = 0; i < wanted.size(); i++) {
@@ -238,7 +243,7 @@ final class RewriteSignatureOperations {
             var p = actual.get(i);
             if (!wantedName.equals(p.getSimpleName())) return false;
             String actualType = p.getType() != null ? p.getType().getSimpleName() : "";
-            if (!RecipeSupport.eraseType(wantedType).equals(actualType)) return false;
+            if (!SourceCodeUtils.eraseType(wantedType).equals(actualType)) return false;
         }
         return true;
     }

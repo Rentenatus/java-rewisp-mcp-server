@@ -92,7 +92,7 @@ public class RemoveAnnotationTool extends BaseEditTool {
         StringBuilder sb = new StringBuilder();
         sb.append("Annotation removed: @").append(annotation).append(" from ").append(targetType);
         if (targetName != null) sb.append(" ").append(targetName);
-        sb.append(" [OpenRewrite]\n");
+        sb.append(" [lite]\n");
         sb.append(formatMultiModuleWarning(result.modulesDetected(), result.modulesLoaded()));
         sb.append(formatDiagnostics(result.preview()));
         return ok(sb);

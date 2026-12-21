@@ -102,14 +102,17 @@ final class RenameOperations {
             } else {
                 refs = new ArrayList<>(ReferenceFinder.find(entry.model(), targetType, oldName, scope, null, root));
                 if ("method".equals(scope)) {
-                    // overriding declarations in subclasses / interface implementations mitnehmen
+                    // overriding declarations in subclasses / interface implementations mitnehmen (Splice),
+                    // aber nicht als Caller zaehlen
                     refs.addAll(ReferenceFinder.findOverrides(entry.model(), targetType, oldName, root));
                 }
             }
         } else {
             refs = List.of();
         }
-        int callersUpdated = refs.size();
+        int callersUpdated = "method".equals(scope) && updateCallers
+                ? ReferenceFinder.find(entry.model(), targetType, oldName, scope, null, entry.originalProjectDir()).size()
+                : refs.size();
 
         // ========== PHASE 2/3: REWRITE-LITE EDIT + APPLY (OpenRewrite in der Edit-Schicht abgelöst) ==========
         // Klassen-Rename verschiebt die Quelldatei: Kollision vor dem ersten Schreiben pruefen
@@ -164,17 +167,18 @@ final class RenameOperations {
             changedFiles.put(e.getKey(), new RewrittenFile(e.getValue(), hasher.sha256(e.getValue()), "MODIFY"));
         }
         RewriteResult previewResult = new RewriteResult(changedFiles, Set.of(), Set.of(), java.util.List.of());
+        Map<Path, Path> fileMoves = "class".equals(scope)
+                ? Map.of(targetFile, targetFile.resolveSibling(newName + ProjectLayout.JAVA_EXTENSION))
+                : Map.of();
+        EditSupport.requireCompiles(pipeline, entry, previewResult, fileMoves, EditSupport.DEFAULT_COMPILE_HINT);
 
         if (request.dryRun()) {
             return new RenameResult(entry.name(), declarationsRenamed, callersUpdated, updateCallers,
-                    previewResult, null, true, null, entry.modulesDetected(), entry.modulesLoaded());
+                    previewResult, manager.effectiveSnapshot(entry), true, null, entry.modulesDetected(), entry.modulesLoaded());
         }
 
-        ProjectEntry updated = entry;
-        for (Map.Entry<Path, String> e : changes.entrySet()) {
-            updated = editManager.writeFile(updated, e.getKey(), e.getValue(), null);
-        }
-        manager.updateEntry(updated);
+        // writeAll macht den Fingerprint-Precheck fuer ALLE Zieldateien vor dem ersten Schreiben
+        ProjectEntry updated = pipeline.writeAll(entry, editManager, changes);
         editManager.logEdit("rename_symbol (lite): " + scope + " " + oldName + " -> " + newName
                 + " in " + className + " [" + changes.size() + " file(s)]");
 

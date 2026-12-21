@@ -319,7 +319,7 @@ public class AutoImportResolver {
         if (code != null) {
             Matcher m = GENERIC_DECLARATION.matcher(code);
             if (m.find()) {
-                for (String part : de.jare.rewisp.rewrite.recipes.RecipeSupport.splitTopLevel(m.group(1))) {
+                for (String part : de.jare.rewisp.edit.SourceCodeUtils.splitTopLevelCommas(m.group(1))) {
                     Matcher id = Pattern.compile("^[A-Z][A-Za-z0-9_]*").matcher(part);
                     if (id.find()) names.add(id.group());
                 }

@@ -44,9 +44,6 @@ final class AddFieldOperations {
 
         EditPipeline.requireEditable(entry);
 
-        EditSupport.requireEngine(engine, "add_field",
-                ctx("tool", "add_field", "className", className, "fieldName", fieldName));
-
         // Eingaben syntaktisch pruefen, bevor irgendetwas geschrieben oder analysiert wird
         if (!JavaNames.isValidIdentifier(fieldName)) {
             throw new RewispException(ErrorType.INVALID_PARAMS, "Not a valid Java field name: '" + fieldName + "'",
@@ -113,12 +110,13 @@ final class AddFieldOperations {
         }
 
         // ========== PHASE 2/3: REWRITE-LITE EDIT + APPLY (OpenRewrite in der Edit-Schicht abgelöst) ==========
-        String newContent = de.jare.rewisp.lite.LiteEditSupport.addField(targetFile, className, fieldName, type,
-                modifiers, initializer, null, importResult.importsToAdd());
+        String newContent = de.jare.rewisp.lite.LiteEditSupport.addField(EditSupport.readCurrent(editManager, targetFile),
+                className, fieldName, type, modifiers, initializer, null, importResult.importsToAdd());
         var rewritten = new de.jare.rewisp.rewrite.RewrittenFile(newContent,
                 new de.jare.rewisp.snapshot.ContentHasher().sha256(newContent), "MODIFY");
         var preview = new de.jare.rewisp.rewrite.RewriteResult(Map.of(targetFile, rewritten),
                 java.util.Set.of(), java.util.Set.of(), java.util.List.of());
+        EditSupport.requireCompiles(pipeline, entry, preview, Map.of(), EditSupport.DEFAULT_COMPILE_HINT);
         if (request.dryRun()) {
             return new EditResult(entry.name(), preview, null, true,
                     entry.modulesDetected(), entry.modulesLoaded(), importResult.importsToAdd());

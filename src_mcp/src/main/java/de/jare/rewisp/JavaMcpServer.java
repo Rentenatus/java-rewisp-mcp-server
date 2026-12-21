@@ -95,25 +95,26 @@ public class JavaMcpServer {
 
     /**
      * Server instructions sent to the agent at initialize. Central clarification: edits are applied
-     * exclusively via OpenRewrite with lossless printing (unchanged code keeps its exact bytes —
-     * files are never re-formatted); Spoon is used read-only for analysis only. For bulk mechanical
-     * refactorings use transform_project (one recipe, N targets via 'pattern', dryRun by default).
+     * exclusively via REWRITE Lite (de.jare.javaparser.lite) with byte-exact splices where possible
+     * (unchanged code keeps its exact bytes — files are never re-formatted wholesale); Spoon is used
+     * read-only for analysis only. For bulk mechanical refactorings use transform_project (one recipe,
+     * N targets via 'pattern', dryRun by default).
      */
     static final String SERVER_INSTRUCTIONS =
-            "rewisp edits Java code exclusively via OpenRewrite with lossless printing: unchanged code "
-            + "keeps its exact formatting — files are never re-formatted wholesale. Spoon is used "
-            + "read-only for analysis (inspect_*, search_source, find_*), never for writing. "
+            "rewisp edits Java code exclusively via REWRITE Lite with byte-exact splices where possible: "
+            + "unchanged code keeps its exact formatting — files are never re-formatted wholesale. Spoon is "
+            + "used read-only for analysis (inspect_*, search_source, find_*), never for writing. "
             + "edit_line is a line-based text edit (byte-exact except the edited line). "
             + "Single structural edits: the REWRITE tools (add_method, replace_method_body, rename_symbol, ...). "
             + "Bulk mechanical refactorings across many methods/classes: transform_project with a recipe "
-            + "(see list_recipes) or an external declarative rewrite.yml, optionally with a 'pattern' "
-            + "(OpenRewrite MethodMatcher syntax) so one recipe hits N targets — dryRun defaults to true.";
+            + "(see list_recipes), optionally with a 'pattern' (MethodMatcher-like signature syntax) so one "
+            + "recipe hits N targets — dryRun defaults to true.";
 
     private final ProjectManager projectManager = new ProjectManager();
     private final de.jare.rewisp.edit.EditManager editManager = new de.jare.rewisp.edit.EditManager();
     
-    private final de.jare.rewisp.rewrite.RecipeRegistry recipeRegistry = new de.jare.rewisp.rewrite.YamlRecipeRegistry();
-    private final de.jare.rewisp.rewrite.RewriteEngine rewriteEngine = new de.jare.rewisp.rewrite.OpenRewriteEngineImpl(recipeRegistry);
+    // REWRITE Lite: kein OpenRewrite-Engine mehr — Edit-Schicht laeuft auf de.jare.javaparser.lite
+    private final de.jare.rewisp.rewrite.RewriteEngine rewriteEngine = null;
 
     /** JSON edit server (jsonCasted_edit, MCP-free backend) — sessions + containment + limits. */
     private final de.jare.jsoncasted.server.JsonEditServer jsonEditServer;
@@ -126,11 +127,8 @@ public class JavaMcpServer {
     {
         projectManager.setEditManager(editManager);
 
-        // Lade Recipes aus Classpath
-        recipeRegistry.loadFromClasspath(JavaMcpServer.class.getClassLoader());
-
-        // OpenRewrite/Spoon im Hintergrund vorwaermen: der erste Edit soll keine Anlaufzeit mehr tragen
-        Warmup.start(rewriteEngine);
+        // Lite-Parser/Spoon im Hintergrund vorwaermen: der erste Edit soll keine Anlaufzeit mehr tragen
+        Warmup.start();
 
         // Phase 8: Hardening und Observability initialisieren
         // WorkspaceRegistry mit erlaubten Roots aus Konfiguration

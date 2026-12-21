@@ -397,7 +397,8 @@ final class LiteTransformRunner {
         Path f = fileOfClass(entry, files, editManager, className, writes);
         Integer index = params.get("index") == null || params.get("index").isBlank() ? null
                 : Integer.valueOf(params.get("index").trim());
-        String cur = LiteEditSupport.addField(SourceFiles.readText(f), className, params.get("fieldName"),
+        String cur = LiteEditSupport.addField(writes.containsKey(f) ? writes.get(f) : read(editManager, f),
+                className, params.get("fieldName"),
                 params.get("type"), params.get("modifiers"), params.get("initializer"), index,
                 splitImports(params.get("imports")));
         writes.put(f, cur);
@@ -407,7 +408,8 @@ final class LiteTransformRunner {
             Map<String, String> params, Map<Path, String> writes) throws IOException {
         String className = params.get("className");
         Path f = fileOfClass(entry, files, editManager, className, writes);
-        String cur = LiteEditSupport.addMethod(SourceFiles.readText(f), className, params.get("methodName"),
+        String cur = LiteEditSupport.addMethod(writes.containsKey(f) ? writes.get(f) : read(editManager, f),
+                className, params.get("methodName"),
                 params.get("returnType"), params.get("parameters"), params.get("modifiers"), params.get("body"),
                 splitImports(params.get("imports")));
         writes.put(f, cur);
@@ -418,9 +420,9 @@ final class LiteTransformRunner {
         String className = params.get("className");
         Path f = fileOfClass(entry, files, editManager, className, writes);
         String attributes = mode.equals("edit") ? params.get("newAttributes") : params.get("attributes");
-        String cur = LiteEditSupport.editAnnotation(SourceFiles.readText(f), className,
-                params.getOrDefault("targetType", "class"), params.get("targetName"), mode,
-                params.get("annotation"), attributes);
+        String cur = LiteEditSupport.editAnnotation(writes.containsKey(f) ? writes.get(f) : read(editManager, f),
+                className, params.getOrDefault("targetType", "class"), params.get("targetName"), mode,
+                params.get("annotation"), attributes, null);
         writes.put(f, cur);
     }
 
@@ -431,7 +433,7 @@ final class LiteTransformRunner {
         String methodName = params.get("methodName");
         Path f = fileOfClass(entry, files, editManager, className, writes);
         String mode = params.getOrDefault("mode", "signature_and_callers");
-        String cur = SourceFiles.readText(f);
+        String cur = writes.containsKey(f) ? writes.get(f) : read(editManager, f);
         if ("signature_and_callers".equals(mode)) {
             CtType<?> type = EditSupport.requireType(entry, className);
             List<ReferenceFinder.Reference> refs = ReferenceFinder.find(entry.model(), type, methodName, "method",

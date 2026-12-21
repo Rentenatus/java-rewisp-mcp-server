@@ -151,17 +151,19 @@ final class MoveClassOperations {
             LiteEditSupport.ClassRefUpdate upd = LiteEditSupport.retargetClassRefs(src, oldFqn, newFqn,
                     simpleName, e.getValue());
             String content = upd.content();
+            boolean importAdded = false;
             if (upd.needsImport() && !content.contains("import " + newFqn + ";")) {
                 content = SourceCodeUtils.insertImports(content, List.of(newFqn));
-                importsUpdated++;
+                importAdded = true;
             }
             if (f.equals(targetKey)) {
                 // Zieldatei: Package-Deklaration umstellen + Same-Package-Imports ergänzen
                 content = LiteEditSupport.moveClassDecl(content, oldPackage, newPackage, new ArrayList<>(samePackageImports));
                 writes.put(newFile, content);
-            } else if (upd.count() > 0 || !content.equals(src)) {
+            } else if (upd.count() > 0 || importAdded) {
                 writes.put(f, content);
-                importsUpdated++;
+                // Pro Datei nur einmal zaehlen — nur wirkliche Import-Aenderungen
+                if (importAdded) importsUpdated++;
             }
         }
         // Zieldatei auch ohne Referenz-Sites anlegen (reiner Package-Wechsel)
@@ -177,6 +179,8 @@ final class MoveClassOperations {
                     e.getKey().equals(newFile) ? "CREATE" : "MODIFY"));
         }
         RewriteResult previewResult = new RewriteResult(changed, Set.of(), Set.of(), List.of());
+        EditSupport.requireCompiles(pipeline, entry, new RewriteResult(changed, Set.of(oldFile), Set.of(), List.of()),
+                Map.of(), EditSupport.DEFAULT_COMPILE_HINT);
 
         if (request.dryRun()) {
             return new MoveClassResult(entry.name(), false, newPackage + "." + simpleName, 0, false,

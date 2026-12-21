@@ -5,57 +5,19 @@
  */
 package de.jare.rewisp.rewrite;
 
-import de.jare.rewisp.build.BuildContext;
-import de.jare.rewisp.snapshot.ProjectSnapshot;
-import de.jare.rewisp.snapshot.SnapshotId;
-
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 /**
- * Engine for OpenRewrite transformations.
- * Runs recipes in memory and returns transformation results.
+ * Seam for the former OpenRewrite engine. After the hard cutover to REWRITE Lite
+ * ({@code de.jare.javaparser.lite}) the edit layer no longer executes OpenRewrite recipes —
+ * edits run on the lite parse model via {@code de.jare.rewisp.lite.LiteEditSupport}, and
+ * {@code transform_project} uses the {@code LiteRecipeCatalog}. This interface remains only as
+ * an (unused) constructor parameter of the tools; implementations may return empty defaults.
+ *
+ * @author Janusch Rentenatus
  */
 public interface RewriteEngine {
-
-    /**
-     * Run a preview transformation.
-     *
-     * @param snapshot the current ProjectSnapshot
-     * @param buildContext the build context (for the classpath)
-     * @param request the rewrite request
-     * @return the RewriteResult with all changes
-     * @throws RewriteException on errors
-     */
-    RewriteResult preview(
-            ProjectSnapshot snapshot,
-            BuildContext buildContext,
-            RewriteRequest request
-    ) throws RewriteException;
-
-    /**
-     * Run an already-instantiated recipe directly (e.g. a declarative recipe loaded from an
-     * external YAML via {@code transform_project}). Empty {@code scope} = whole snapshot.
-     *
-     * @param snapshot the current ProjectSnapshot
-     * @param buildContext the build context (for the classpath), may be {@code null}
-     * @param recipe the recipe instance (server classpath only)
-     * @param scope files (relative to the project) the recipe is limited to; empty = all
-     * @param expectedSnapshot snapshot the caller based its decision on; mismatch is rejected
-     * @return the RewriteResult with all changes
-     * @throws RewriteException on errors
-     */
-    default RewriteResult previewDirect(
-            ProjectSnapshot snapshot,
-            BuildContext buildContext,
-            org.openrewrite.Recipe recipe,
-            Set<Path> scope,
-            SnapshotId expectedSnapshot
-    ) throws RewriteException {
-        throw new UnsupportedOperationException("previewDirect not supported by this engine");
-    }
 
     /** All enabled recipes of the backing registry (for {@code list_recipes}); empty by default. */
     default List<RecipeDefinition> listRecipes() {

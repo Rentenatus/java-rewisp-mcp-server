@@ -60,9 +60,6 @@ final class RemoveMemberOperations {
 
         EditPipeline.requireEditable(entry);
 
-        EditSupport.requireEngine(engine, "remove_member",
-                ctx("tool", "remove_member", "className", className, "memberName", memberName));
-
         // ========== PHASE 1: SPOON PRE-ANALYSIS (read-only) ==========
         CtType<?> targetType = EditSupport.requireType(entry, className);
 
@@ -108,12 +105,16 @@ final class RemoveMemberOperations {
         }
 
         // ========== PHASE 2/3: REWRITE-LITE EDIT + APPLY (OpenRewrite in der Edit-Schicht abgelöst) ==========
-        String newContent = de.jare.rewisp.lite.LiteEditSupport.removeMember(targetFile, className, memberName,
-                scope, signature);
+        String newContent = de.jare.rewisp.lite.LiteEditSupport.removeMember(EditSupport.readCurrent(editManager, targetFile),
+                className, memberName, scope, signature);
         var rewritten = new de.jare.rewisp.rewrite.RewrittenFile(newContent,
                 new de.jare.rewisp.snapshot.ContentHasher().sha256(newContent), "MODIFY");
         var preview = new de.jare.rewisp.rewrite.RewriteResult(Map.of(targetFile, rewritten),
                 java.util.Set.of(), java.util.Set.of(), java.util.List.of());
+        // hard-Modus: Compile-Check überspringen (dangling references sind beabsichtigt)
+        if (!hard) {
+            EditSupport.requireCompiles(pipeline, entry, preview, Map.of(), EditSupport.DEFAULT_COMPILE_HINT);
+        }
         if (request.dryRun()) {
             return new RemoveMemberResult(new EditResult(entry.name(), preview, null,
                     true, entry.modulesDetected(), entry.modulesLoaded(), List.of()), hard, references, List.of());

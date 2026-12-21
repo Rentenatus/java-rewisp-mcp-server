@@ -96,7 +96,7 @@ public class EditAnnotationTool extends BaseEditTool {
         StringBuilder sb = new StringBuilder();
         sb.append("Annotation edited: @").append(annotation).append(" on ").append(targetType != null ? targetType : "class");
         if (targetName != null) sb.append(" ").append(targetName);
-        sb.append(" [OpenRewrite]\n");
+        sb.append(" [lite]\n");
         sb.append(formatMultiModuleWarning(result.modulesDetected(), result.modulesLoaded()));
         sb.append(formatDiagnostics(result.preview()));
         return ok(sb);

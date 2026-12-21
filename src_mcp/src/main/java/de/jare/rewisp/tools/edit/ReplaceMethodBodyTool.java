@@ -97,7 +97,7 @@ public class ReplaceMethodBodyTool extends BaseEditTool {
         }
         StringBuilder sb = new StringBuilder();
         sb.append("Method body replaced: ").append(className).append(".").append(methodName)
-                .append(" [OpenRewrite]\n");
+                .append(" [lite]\n");
         if (!result.importsAdded().isEmpty()) {
             sb.append("Imports added: ").append(result.importsAdded()).append("\n");
         }

@@ -122,12 +122,13 @@ final class ReplaceMethodBodyOperations {
 
         // ========== PHASE 2/3: REWRITE-LITE EDIT + APPLY (Offset-Splice auf bodyStart/bodyEnd —
         // der Rest der Datei bleibt byte-exakt; OpenRewrite in der Edit-Schicht abgelöst) ==========
-        String newContent = de.jare.rewisp.lite.LiteEditSupport.replaceMethodBody(targetFile, className, methodName,
-                signature, newBody, importResult.importsToAdd());
+        String newContent = de.jare.rewisp.lite.LiteEditSupport.replaceMethodBody(EditSupport.readCurrent(editManager, targetFile),
+                className, methodName, signature, newBody, importResult.importsToAdd());
         var rewritten = new de.jare.rewisp.rewrite.RewrittenFile(newContent,
                 new de.jare.rewisp.snapshot.ContentHasher().sha256(newContent), "MODIFY");
         var preview = new de.jare.rewisp.rewrite.RewriteResult(Map.of(targetFile, rewritten),
                 java.util.Set.of(), java.util.Set.of(), java.util.List.of());
+        EditSupport.requireCompiles(pipeline, entry, preview, Map.of(), EditSupport.DEFAULT_COMPILE_HINT);
         if (request.dryRun()) {
             return new EditResult(entry.name(), preview, null, true,
                     entry.modulesDetected(), entry.modulesLoaded(), importResult.importsToAdd());

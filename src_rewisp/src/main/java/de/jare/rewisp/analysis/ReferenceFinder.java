@@ -177,6 +177,15 @@ public final class ReferenceFinder {
     private static boolean isPartOfMemberReference(CtTypeReference<?> tr) {
         try {
             CtElement parent = tr.getParent();
+            // new Target(...) enthaelt den Klassennamen im Quelltext — zaehlen (move_class/rename class)
+            if (parent instanceof CtConstructorCall<?> cc && cc.getType() == tr) {
+                return false;
+            }
+            if (parent instanceof CtExecutableReference<?> er && er.isConstructor()
+                    && er.getDeclaringType() != null
+                    && er.getDeclaringType().getQualifiedName().equals(tr.getQualifiedName())) {
+                return false;
+            }
             return parent instanceof CtExecutableReference || parent instanceof CtFieldReference
                     || parent instanceof CtConstructorCall;
         } catch (RuntimeException e) {

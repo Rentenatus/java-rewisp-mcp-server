@@ -258,23 +258,33 @@ public final class LiteEditSupport {
     /** String-based variant of {@link #renameMember(Path, String, String, String, String)}. */
     public static String renameMember(String source, String className, String oldName, String newName,
                                       String scope) {
+        // Byte-exakter Splice (kein Reprint): das Lite-Modell liefert nur die Anker-Offsets der
+        // Deklarationen, ersetzt wird der Bezeichner im maskierten Rohtext.
         LiteCompilationUnit unit = JavaLiteParserService.parse(source);
         TypeDecl t = findType(unit, className);
         if (t == null) {
             throw new RewispException(ErrorType.TYPE_NOT_FOUND,
                     "Class not found in lite model: " + className, Map.of("className", className));
         }
+        String masked = maskLiteralsAndComments(source);
+        java.util.regex.Pattern p = java.util.regex.Pattern
+                .compile("\\b" + java.util.regex.Pattern.quote(oldName) + "\\b");
+        List<int[]> hits = new ArrayList<>();
         if ("class".equals(scope)) {
-            t.setName(newName);
+            hits.add(anchorHit(masked, p, t.getStartOffset(), t.getBodyStart() > 0 ? t.getBodyStart() : source.length()));
             for (de.jare.javaparser.lite.MethodDecl m : t.getMethods()) {
                 if (m.isConstructor() && oldName.equals(m.getName())) {
-                    m.setName(newName);
+                    hits.add(anchorHit(masked, p, m.getSignatureStart(),
+                            m.getBodyStart() > 0 ? m.getBodyStart() : source.length()));
                 }
             }
         } else if ("field".equals(scope)) {
             boolean found = false;
             for (FieldDecl f : t.getFields()) {
-                if (f.getName().equals(oldName)) { f.setName(newName); found = true; }
+                if (f.getName().equals(oldName)) {
+                    hits.add(anchorHit(masked, p, f.getOffset(), source.length()));
+                    found = true;
+                }
             }
             if (!found) {
                 throw new RewispException(ErrorType.MEMBER_NOT_FOUND,
@@ -285,7 +295,8 @@ public final class LiteEditSupport {
             boolean found = false;
             for (de.jare.javaparser.lite.MethodDecl m : t.getMethods()) {
                 if (m.getName().equals(oldName) || (m.isConstructor() && "<init>".equals(oldName))) {
-                    m.setName(newName);
+                    hits.add(anchorHit(masked, p, m.getSignatureStart(),
+                            m.getBodyStart() > 0 ? m.getBodyStart() : source.length()));
                     found = true;
                 }
             }
@@ -295,7 +306,20 @@ public final class LiteEditSupport {
                         Map.of("className", className, "memberName", oldName, "scope", scope));
             }
         }
-        return JavaLitePrinter.print(unit);
+        StringBuilder sb = new StringBuilder(source);
+        for (int i = hits.size() - 1; i >= 0; i--) {
+            int[] h = hits.get(i);
+            if (h != null) sb.replace(h[0], h[1], newName);
+        }
+        return sb.toString();
+    }
+
+    /** First whole-word occurrence of the pattern at/after the anchor (bounded by end); null if none. */
+    private static int[] anchorHit(String masked, java.util.regex.Pattern p, int anchor, int end) {
+        if (anchor < 0) return null;
+        java.util.regex.Matcher m = p.matcher(masked);
+        m.region(Math.min(masked.length(), anchor), Math.min(masked.length(), Math.max(end, anchor)));
+        return m.find() ? new int[] { m.start(), m.end() } : null;
     }
 
     /**
@@ -374,8 +398,17 @@ public final class LiteEditSupport {
             md.setBodyStart(0); // >= 0: Drucker gibt " {" + bodyRaw + "}" aus
             md.setBodyEnd(0);
         } else if (!isInterface && !mods.contains("abstract")) {
-            // konkrekte Klasse ohne Body: leeren Body {} erzeugen (statt ';' — sonst compile error)
-            md.setBodyRaw("\n" + methodIndent);
+            // konkrete Klasse ohne Body: Body {} erzeugen (statt ';' — sonst compile error);
+            // bei non-void-Rueckgabe als Stub mit throw (OR-Verhalten)
+            String ret = md.getReturnType();
+            if (ret != null && !ret.equals("void")) {
+                body = "throw new UnsupportedOperationException(\"not implemented\");";
+                hasBody = true;
+                String innerIndent = methodIndent + "    ";
+                md.setBodyRaw("\n" + innerIndent + body + "\n" + methodIndent);
+            } else {
+                md.setBodyRaw("\n" + methodIndent);
+            }
             md.setBodyStart(0);
             md.setBodyEnd(0);
         }
@@ -409,12 +442,27 @@ public final class LiteEditSupport {
      */
     public static String editAnnotation(Path file, String className, String targetType, String targetName,
                                         String mode, String annotation, String attributes) throws IOException {
+        return editAnnotation(file, className, targetType, targetName, mode, annotation, attributes, null);
+    }
+
+    /** Path variant with imports to insert (e.g. qualified annotation names). */
+    public static String editAnnotation(Path file, String className, String targetType, String targetName,
+                                        String mode, String annotation, String attributes,
+                                        List<String> importsToAdd) throws IOException {
         return editAnnotation(de.jare.rewisp.util.SourceFiles.readText(file), className, targetType, targetName,
-                mode, annotation, attributes);
+                mode, annotation, attributes, importsToAdd);
     }
 
     /** String-based variant. */
     public static String editAnnotation(String source, String className, String targetType, String targetName,
+                                        String mode, String annotation, String attributes,
+                                        List<String> importsToAdd) {
+        String result = editAnnotationSplice(source, className, targetType, targetName, mode, annotation, attributes);
+        return de.jare.rewisp.edit.SourceCodeUtils.insertImports(result, importsToAdd);
+    }
+
+    /** The splice itself (no import insertion). */
+    private static String editAnnotationSplice(String source, String className, String targetType, String targetName,
                                         String mode, String annotation, String attributes) {
         LiteCompilationUnit unit = JavaLiteParserService.parse(source);
         TypeDecl t = findType(unit, className);
@@ -422,9 +470,14 @@ public final class LiteEditSupport {
             throw new RewispException(ErrorType.TYPE_NOT_FOUND,
                     "Class not found in lite model: " + className, Map.of("className", className));
         }
+        // Ziel im Lite-Modell lokalisieren (Validierung + Anker-Offset fuer den Text-Splice)
         List<String> annotations;
+        int anchor;
         switch (targetType == null ? "" : targetType) {
-            case "class" -> annotations = t.getAnnotations();
+            case "class" -> {
+                annotations = t.getAnnotations();
+                anchor = t.getStartOffset();
+            }
             case "method" -> {
                 de.jare.javaparser.lite.MethodDecl m = null;
                 for (de.jare.javaparser.lite.MethodDecl cand : t.getMethods()) {
@@ -436,6 +489,7 @@ public final class LiteEditSupport {
                             Map.of("className", className, "targetName", String.valueOf(targetName)));
                 }
                 annotations = m.getAnnotations();
+                anchor = m.getSignatureStart() >= 0 ? m.getSignatureStart() : t.getBodyStart();
             }
             case "field" -> {
                 FieldDecl f = null;
@@ -448,15 +502,16 @@ public final class LiteEditSupport {
                             Map.of("className", className, "targetName", String.valueOf(targetName)));
                 }
                 annotations = f.getAnnotations();
+                anchor = f.getOffset() >= 0 ? f.getOffset() : t.getBodyStart();
             }
             default -> throw new RewispException(ErrorType.INVALID_TARGET_TYPE,
                     "targetType must be 'class', 'method', or 'field'",
                     Map.of("targetType", String.valueOf(targetType), "validTypes", "class, method, field"));
         }
-        List<String> updated = new ArrayList<>(annotations);
         String ann = "@" + annotation
                 + (attributes == null || attributes.isBlank() ? "" : "(" + attributes.trim() + ")");
-        int idx = indexOfAnnotation(updated, annotation);
+        int idx = indexOfAnnotation(annotations, annotation);
+        String masked = maskLiteralsAndComments(source);
         switch (mode) {
             case "add" -> {
                 if (idx >= 0) {
@@ -465,44 +520,60 @@ public final class LiteEditSupport {
                             Map.of("className", className, "targetType", targetType,
                                     "annotation", annotation));
                 }
-                updated.add(ann);
+                // byte-exakter Splice: Annotation in eigener Zeile vor der Deklaration einfuegen
+                int ls = source.lastIndexOf('\n', Math.max(0, anchor - 1)) + 1;
+                int p = ls;
+                while (p < anchor && (source.charAt(p) == ' ' || source.charAt(p) == '\t')) p++;
+                String indent = source.substring(ls, p);
+                return source.substring(0, ls) + indent + ann + "\n" + source.substring(ls);
             }
-            case "edit" -> {
+            case "edit", "remove" -> {
                 if (idx < 0) {
                     throw new RewispException(ErrorType.ANNOTATION_NOT_FOUND,
                             "Annotation '@" + annotation + "' not found.",
                             Map.of("className", className, "targetType", targetType,
                                     "annotation", annotation));
                 }
-                updated.set(idx, ann);
-            }
-            case "remove" -> {
-                if (idx < 0) {
+                // Annotation als Text im Fenster vor dem Anker finden (maskiert, daher nie in Strings/Kommentaren)
+                java.util.regex.Pattern ap = java.util.regex.Pattern.compile(
+                        "@" + java.util.regex.Pattern.quote(annotation) + "(?:\\([^()]*\\))?"
+                                + "|@" + java.util.regex.Pattern.quote(simpleName(annotation))
+                                + "(?:\\([^()]*\\))?");
+                java.util.regex.Matcher am = ap.matcher(masked);
+                int foundStart = -1, foundEnd = -1, bestDist = Integer.MAX_VALUE;
+                while (am.find()) {
+                    int dist = Math.abs(am.start() - anchor);
+                    if (dist < bestDist) {
+                        bestDist = dist;
+                        foundStart = am.start();
+                        foundEnd = am.end();
+                    }
+                }
+                if (foundStart < 0) {
                     throw new RewispException(ErrorType.ANNOTATION_NOT_FOUND,
-                            "Annotation '@" + annotation + "' not found.",
+                            "Annotation '@" + annotation + "' not found in source text.",
                             Map.of("className", className, "targetType", targetType,
                                     "annotation", annotation));
                 }
-                updated.remove(idx);
+                if ("edit".equals(mode)) {
+                    return source.substring(0, foundStart) + ann + source.substring(foundEnd);
+                }
+                // remove: steht die Annotation allein auf ihrer Zeile, die ganze Zeile entfernen
+                int ls = source.lastIndexOf('\n', foundStart - 1) + 1;
+                int le = source.indexOf('\n', foundEnd);
+                if (le < 0) le = source.length(); else le++;
+                String line = source.substring(ls, le);
+                if (line.strip().equals(source.substring(foundStart, foundEnd).strip())) {
+                    return source.substring(0, ls) + source.substring(le);
+                }
+                // inline: Annotation + ein Leerzeichendahinter entfernen
+                int end = foundEnd;
+                if (end < source.length() && source.charAt(end) == ' ') end++;
+                return source.substring(0, foundStart) + source.substring(end);
             }
             default -> throw new RewispException(ErrorType.INVALID_PARAMS,
                     "mode must be 'add', 'edit' or 'remove'", Map.of("mode", mode));
         }
-        switch (targetType) {
-            case "class" -> t.setAnnotations(updated);
-            case "method" -> {
-                for (de.jare.javaparser.lite.MethodDecl cand : t.getMethods()) {
-                    if (cand.getName().equals(targetName)) { cand.setAnnotations(updated); break; }
-                }
-            }
-            case "field" -> {
-                for (FieldDecl cand : t.getFields()) {
-                    if (cand.getName().equals(targetName)) { cand.setAnnotations(updated); break; }
-                }
-            }
-            default -> { }
-        }
-        return JavaLitePrinter.print(unit);
     }
 
     /** Index of the annotation whose simple name matches (raw text like {@code @Foo("x")}), -1 if absent. */

@@ -107,7 +107,7 @@ public class RewriteSignatureTool extends BaseEditTool {
         }
         StringBuilder sb = new StringBuilder();
         sb.append("Signature changed: ").append(methodName).append("(").append(result.oldParameters())
-                .append(") -> ").append(result.newDeclaration()).append(" [OpenRewrite]\n");
+                .append(") -> ").append(result.newDeclaration()).append(" [lite]\n");
         sb.append("Mode: ").append(result.mode()).append("\n");
         if ("signature_and_callers".equals(result.mode())) {
             sb.append("Callers updated: ").append(result.callersUpdated()).append("\n");

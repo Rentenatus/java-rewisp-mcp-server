@@ -103,7 +103,7 @@ public class AddFieldTool extends BaseEditTool {
         }
         StringBuilder sb = new StringBuilder();
         sb.append("Field added: ").append(className).append(".").append(fieldName)
-                .append(" [OpenRewrite]\n");
+                .append(" [lite]\n");
         sb.append(formatMultiModuleWarning(result.modulesDetected(), result.modulesLoaded()));
         sb.append(formatDiagnostics(result.preview()));
         return ok(sb);

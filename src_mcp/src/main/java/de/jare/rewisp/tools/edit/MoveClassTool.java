@@ -105,7 +105,7 @@ public class MoveClassTool extends BaseEditTool {
 
         String newQualified = result.movedTo();
         StringBuilder sb = new StringBuilder();
-        sb.append("Moved: ").append(className).append(" -> ").append(newQualified).append(" [OpenRewrite]\n");
+        sb.append("Moved: ").append(className).append(" -> ").append(newQualified).append(" [lite]\n");
         sb.append("Imports updated: ").append(result.importsUpdated()).append("\n");
         if (result.deletionDeferred()) {
             sb.append("NOTE: old file deletion deferred to commit_transaction.\n");

@@ -111,6 +111,6 @@ public class AddClassTool extends BaseEditTool {
             return ok(sb);
         }
         return ok("Class created: " + packageName + "." + className + " at " + result.file()
-                + " [OpenRewrite]\n" + formatMultiModuleWarning(result.modulesDetected(), result.modulesLoaded()));
+                + " [lite]\n" + formatMultiModuleWarning(result.modulesDetected(), result.modulesLoaded()));
     }
 }

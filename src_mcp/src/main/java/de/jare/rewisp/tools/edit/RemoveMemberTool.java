@@ -95,7 +95,7 @@ public class RemoveMemberTool extends BaseEditTool {
         boolean hard = result.hard();
         StringBuilder sb = new StringBuilder();
         sb.append("Removed: ").append(className).append(".").append(memberName)
-                .append(" (").append(hard ? "hard" : "safe").append(" mode) [OpenRewrite]\n");
+                .append(" (").append(hard ? "hard" : "safe").append(" mode) [lite]\n");
         if (hard && !result.danglingReferences().isEmpty()) {
             sb.append("WARNING: Dangling references that will not compile:\n");
             for (String ref : result.danglingReferences()) sb.append("  ").append(ref).append("\n");

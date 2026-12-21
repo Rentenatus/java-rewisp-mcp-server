@@ -100,7 +100,7 @@ public class TransformProjectTool extends BaseEditTool {
             return dryRunResult(result.preview(), result.dryRunSnapshot());
         }
         StringBuilder sb = new StringBuilder();
-        sb.append("Transform applied [OpenRewrite]: ").append(result.changedFiles()).append(" file(s) changed");
+        sb.append("Transform applied [lite]: ").append(result.changedFiles()).append(" file(s) changed");
         if (!result.preview().deletedFiles().isEmpty()) {
             sb.append(", ").append(result.preview().deletedFiles().size()).append(" deleted");
         }
