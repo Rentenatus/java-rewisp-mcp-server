@@ -89,4 +89,53 @@ class LiteEditSupportTest {
         assertTrue(out.contains("The old field."), out);
         assertTrue(out.indexOf("The old field.") < out.indexOf("int next"), out);
     }
+
+    @Test
+    void renameMember_method_renamesAllOverloads() throws Exception {
+        Path f = javaFile("R.java", "class R {\n    void go() {}\n    void go(int x) {}\n    int go(String s) { return 0; }\n}\n");
+        String out = LiteEditSupport.renameMember(f, "R", "go", "run", "method");
+        assertTrue(!out.contains("go("), out);
+        assertTrue(out.contains("run("), out);
+    }
+
+    @Test
+    void renameMember_class_renamesTypeAndConstructor() throws Exception {
+        Path f = javaFile("Old.java", "class Old {\n    Old() {}\n    void m() { new Old(); }\n}\n");
+        String out = LiteEditSupport.renameMember(f, "Old", "Old", "New", "class");
+        assertTrue(out.contains("class New"), out);
+        assertTrue(out.contains("New()"), out);
+        assertTrue(!out.contains("class Old"), out);
+    }
+
+    @Test
+    void renameAtReferences_splicesOnlyAtGivenSites() {
+        String src = "class U {\n    void go(Foo f, Foo g) { f.run(); g.run(); }\n}\n";
+        // nur die zweite Referenz (g.run) — line 2, ab Spalte von g.run()
+        int col = src.split("\n")[1].indexOf("g.run()") + 1;
+        var occ = LiteEditSupport.renameAtReferences(src, "run", "execute",
+                java.util.List.of(new LiteEditSupport.RefSite(2, col)));
+        assertEquals(1, occ.count());
+        assertTrue(occ.content().contains("f.run(); g.execute();"), occ.content());
+    }
+
+    @Test
+    void renameAtReferences_neverTouchesStringsOrComments() {
+        String src = "class U {\n    String s = \"run\"; // run()\n    void m() { run(); }\n}\n";
+        int col = src.split("\n")[2].indexOf("run()") + 1;
+        var occ = LiteEditSupport.renameAtReferences(src, "run", "go",
+                java.util.List.of(new LiteEditSupport.RefSite(3, col)));
+        assertEquals(1, occ.count());
+        assertTrue(occ.content().contains("\"run\""), occ.content());
+        assertTrue(occ.content().contains("// run()"), occ.content());
+        assertTrue(occ.content().contains("go();"), occ.content());
+    }
+
+    @Test
+    void renameAtReferences_renamesStaticImportMember() {
+        String src = "package p;\nimport static p.Util.helper;\nclass U { int a() { return helper(); } }\n";
+        var occ = LiteEditSupport.renameAtReferences(src, "helper", "assist", java.util.List.of());
+        assertEquals(1, occ.count());
+        assertTrue(occ.content().contains("import static p.Util.assist;"), occ.content());
+        assertTrue(occ.content().contains("return helper();"), occ.content());
+    }
 }

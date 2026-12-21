@@ -199,4 +199,175 @@ public final class LiteEditSupport {
         if (dot >= 0) t = t.substring(dot + 1);
         return t;
     }
+
+    /**
+     * Renames a declaration (type, method overloads, or field) in the target class on the lite model
+     * and returns the printed file content. For scope "class" the type name and its constructors are
+     * renamed (the source file move is handled by the caller).
+     */
+    public static String renameMember(Path file, String className, String oldName, String newName,
+                                      String scope) throws IOException {
+        return renameMember(Files.readString(file), className, oldName, newName, scope);
+    }
+
+    /** String-based variant of {@link #renameMember(Path, String, String, String, String)}. */
+    public static String renameMember(String source, String className, String oldName, String newName,
+                                      String scope) {
+        LiteCompilationUnit unit = JavaLiteParserService.parse(source);
+        TypeDecl t = findType(unit, className);
+        if (t == null) {
+            throw new RewispException(ErrorType.TYPE_NOT_FOUND,
+                    "Class not found in lite model: " + className, Map.of("className", className));
+        }
+        if ("class".equals(scope)) {
+            t.setName(newName);
+            for (de.jare.javaparser.lite.MethodDecl m : t.getMethods()) {
+                if (m.isConstructor() && oldName.equals(m.getName())) {
+                    m.setName(newName);
+                }
+            }
+        } else if ("field".equals(scope)) {
+            boolean found = false;
+            for (FieldDecl f : t.getFields()) {
+                if (f.getName().equals(oldName)) { f.setName(newName); found = true; }
+            }
+            if (!found) {
+                throw new RewispException(ErrorType.MEMBER_NOT_FOUND,
+                        "Field '" + oldName + "' not found in " + t.getName(),
+                        Map.of("className", className, "memberName", oldName, "scope", scope));
+            }
+        } else {
+            boolean found = false;
+            for (de.jare.javaparser.lite.MethodDecl m : t.getMethods()) {
+                if (m.getName().equals(oldName) || (m.isConstructor() && "<init>".equals(oldName))) {
+                    m.setName(newName);
+                    found = true;
+                }
+            }
+            if (!found) {
+                throw new RewispException(ErrorType.MEMBER_NOT_FOUND,
+                        "Method '" + oldName + "' not found in " + t.getName(),
+                        Map.of("className", className, "memberName", oldName, "scope", scope));
+            }
+        }
+        return JavaLitePrinter.print(unit);
+    }
+
+    /** A reference site: 1-based line and column where the accessed element starts. */
+    public record RefSite(int line, int column) { }
+
+    /** Result of a reference rename: new content plus the number of replaced occurrences. */
+    public record RenameOccurrences(String content, int count) { }
+
+    /**
+     * Renames the identifier {@code oldName} exactly at the given reference sites (positioned by the
+     * Spoon-typed reference search, applied as masked-text splice): for each site the first whole-word
+     * occurrence of {@code oldName} on that line at or after the site column is replaced. String/char
+     * literals, text blocks and comments are masked before matching, so they are never touched.
+     * Additionally, on import lines the member part of a qualified import
+     * ({@code import static p.Util.helper;}) is renamed when it matches.
+     *
+     * @param sites 1-based line/column pairs, may be empty
+     */
+    public static RenameOccurrences renameAtReferences(String source, String oldName, String newName,
+                                                       List<RefSite> sites) {
+        String masked = maskLiteralsAndComments(source);
+        int n = masked.length();
+        List<Integer> lineStarts = new ArrayList<>();
+        lineStarts.add(0);
+        for (int i = 0; i < n; i++) {
+            if (masked.charAt(i) == '\n') {
+                lineStarts.add(i + 1);
+            }
+        }
+        java.util.regex.Pattern p = java.util.regex.Pattern
+                .compile("\\b" + java.util.regex.Pattern.quote(oldName) + "\\b");
+        java.util.TreeSet<Integer> hitStarts = new java.util.TreeSet<>();
+        Map<Integer, Integer> hitEnds = new java.util.HashMap<>();
+        if (sites != null) {
+            for (RefSite s : sites) {
+                if (s.line() < 1 || s.line() > lineStarts.size()) continue;
+                int lineStart = lineStarts.get(s.line() - 1);
+                int lineEnd = s.line() < lineStarts.size() ? lineStarts.get(s.line()) - 1 : n;
+                int from = Math.min(n, lineStart + Math.max(0, s.column() - 1));
+                java.util.regex.Matcher m = p.matcher(masked);
+                m.region(from, lineEnd);
+                if (m.find()) {
+                    hitStarts.add(m.start());
+                    hitEnds.put(m.start(), m.end());
+                }
+            }
+        }
+        // import lines: qualified member part (import static p.Util.helper; / import a.Foo;)
+        for (int ln = 0; ln < lineStarts.size(); ln++) {
+            int ls = lineStarts.get(ln);
+            int le = ln + 1 < lineStarts.size() ? lineStarts.get(ln + 1) - 1 : n;
+            String line = masked.substring(ls, le);
+            if (!line.stripLeading().startsWith("import")) continue;
+            java.util.regex.Matcher m = p.matcher(line);
+            while (m.find()) {
+                char prev = m.start() > 0 ? line.charAt(m.start() - 1) : '\0';
+                if (prev == '.' || prev == ':') {
+                    hitStarts.add(ls + m.start());
+                    hitEnds.put(ls + m.start(), ls + m.end());
+                }
+            }
+        }
+        if (hitStarts.isEmpty()) {
+            return new RenameOccurrences(source, 0);
+        }
+        StringBuilder sb = new StringBuilder(source);
+        for (int start : hitStarts.descendingSet()) {
+            sb.replace(start, hitEnds.get(start), newName);
+        }
+        return new RenameOccurrences(sb.toString(), hitStarts.size());
+    }
+
+    /**
+     * Returns a copy of the source with the contents of comments, string/char literals and text
+     * blocks replaced by spaces (newlines kept), so identifier matching never hits masked regions.
+     */
+    static String maskLiteralsAndComments(String src) {
+        char[] c = src.toCharArray();
+        int i = 0;
+        int n = c.length;
+        while (i < n) {
+            char ch = c[i];
+            if (ch == '/' && i + 1 < n && c[i + 1] == '/') {
+                while (i < n && c[i] != '\n') { c[i] = ' '; i++; }
+            } else if (ch == '/' && i + 1 < n && c[i + 1] == '*') {
+                c[i] = ' '; c[i + 1] = ' '; i += 2;
+                while (i < n && !(c[i] == '*' && i + 1 < n && c[i + 1] == '/')) {
+                    if (c[i] != '\n') c[i] = ' ';
+                    i++;
+                }
+                if (i < n) { c[i] = ' '; c[i + 1] = ' '; i += 2; }
+            } else if (ch == '"' && i + 2 < n && c[i + 1] == '"' && c[i + 2] == '"') {
+                // text block
+                c[i] = ' '; c[i + 1] = ' '; c[i + 2] = ' '; i += 3;
+                while (i < n && !(c[i] == '"' && i + 2 < n && c[i + 1] == '"' && c[i + 2] == '"')) {
+                    if (c[i] != '\n') c[i] = ' ';
+                    i++;
+                }
+                if (i < n) { c[i] = ' '; c[i + 1] = ' '; c[i + 2] = ' '; i += 3; }
+            } else if (ch == '"') {
+                c[i] = ' '; i++;
+                while (i < n && c[i] != '"') {
+                    if (c[i] == '\\') { c[i] = ' '; i++; if (i < n && c[i] != '\n') { c[i] = ' '; i++; } }
+                    else { if (c[i] != '\n') c[i] = ' '; i++; }
+                }
+                if (i < n) { c[i] = ' '; i++; }
+            } else if (ch == '\'') {
+                c[i] = ' '; i++;
+                while (i < n && c[i] != '\'') {
+                    if (c[i] == '\\') { c[i] = ' '; i++; if (i < n && c[i] != '\n') { c[i] = ' '; i++; } }
+                    else { if (c[i] != '\n') c[i] = ' '; i++; }
+                }
+                if (i < n) { c[i] = ' '; i++; }
+            } else {
+                i++;
+            }
+        }
+        return new String(c);
+    }
 }
