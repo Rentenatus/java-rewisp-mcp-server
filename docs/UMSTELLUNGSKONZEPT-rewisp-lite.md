@@ -1,6 +1,6 @@
 # Umstellungskonzept: rewisp REWRITE-Schicht (OpenRewrite) → REWRITE Lite
 
-- **Status:** Konzept — noch keine Umsetzung (Stand: 2026-12-21, ergänzt um Richtungsentscheid)
+- **Status:** Phasen 1–5 umgesetzt und committed auf `feature/rewisp-lite` (Stand 2026-12-21; Phase 5 = harter Schnitt, Commit `bdd1289`: OpenRewrite inkl. aller OR-Rezepte und -Dependencies aus der Edit-Schicht entfernt, Suite grün: core 476, mcp 409 Tests, 0 Failures). Phase 6 (Merge-Integration) offen.
 - **Richtung:** **Spoon bleibt vollständig erhalten** (Load, Read-Tools, Pre-Analysis, `typecheck_project`, delombok, `EDIT_BREAKS_COMPILATION`-Validator). **Nur die REWRITE-Schicht (OpenRewrite) wird komplett durch REWRITE Lite abgelöst** — kein Fallback auf OR in der Edit-Schicht.
 - **Bezug:** `docs/ANFORDERUNG-rewisp-lite-parse-model.md` (Anforderung + Tool-Auswahl), jc `docs/concepts/lite-parse-model.md` (Implementierung, jc-Commit `723b7c1`, Suite 433/433), `Downloads/rewrite-lite-architektur.md` (Layer 1–3)
 - **Grundsatz:** Das Konzept lebt in *diesem* Repo (rewisp). In die anderen Team-Repos (jsonCasted, jsonCasted_edit, wjj) wird nicht committet.
@@ -28,12 +28,12 @@
 
 ## 3. Phasen
 
-1. **Vorbereitung (dieses Repo):** jc-Abhängigkeit auf den Stand mit `javaparser.lite` heben; Lite-Adapter-Schicht `src_rewisp/.../lite/`: Lite-Projekt parallel zum Spoon-Modell laden (nur für die Edit-Schicht).
-2. **Signatur-Edits umstellen:** REWRITE-Tools auf Lite-POJO+Printer; Spoon bleibt für Pre-Analysis (Member-Existenz, Imports) und Commit-Validierung.
-3. **Body-Edits:** `replace_method_body` als Offset-Splice auf `bodyRaw`; `edit_line` bleibt byte-exact.
-4. **Rezept-Katalog:** `transform_project` von OR-Rezepten auf Lite-Signatur-Rezepte umstellen; `list_recipes` mit Lite-Katalog.
-5. **Harter Schnitt in der Edit-Schicht:** OpenRewrite-Abhängigkeit und OR-Pfade aus dem Edit-Layer entfernen. Spoon bleibt vollständig. Nach außen kein OR-Fallback in Edit-Tools.
-6. **Merge-Integration:** Generator-Merges über `LiteThreeWayMerger`/`MergeEngine` an die TX-Schicht anbinden (Sidecar `.gen/*.base`).
+1. **Vorbereitung (dieses Repo):** ✅ jc-Abhängigkeit auf `de.jare.jsoncasted:jsoncasted:1.1.2` gehoben; Lite-Adapter `src_rewisp/.../lite/LiteEditSupport`.
+2. **Signatur-Edits umstellen:** ✅ alle Edit-Tools arbeiten auf Lite-POJO/Splices; Spoon bleibt für Pre-Analysis und D2-Compile-Check (`requireCompiles`).
+3. **Body-Edits:** ✅ `replace_method_body` als Offset-Splice auf `bodyStart/bodyEnd` (byte-exact); `edit_line` unverändert.
+4. **Rezept-Katalog:** ✅ `LiteRecipeCatalog` (10 Recipes inkl. `pattern:`-Signatur-Matcher via `LiteSignatureMatcher`), `transform_project`/`list_recipes` darauf umgestellt; externe YAML-Rezepte werden mit INVALID_PARAMS abgelehnt.
+5. **Harter Schnitt in der Edit-Schicht:** ✅ Commit `bdd1289` — OR-Artefakte, `rewrite/recipes/*`, `RewriteEdit`, Engine-Implementierung entfernt; kein OR-Fallback. Spoon vollständig erhalten.
+6. **Merge-Integration:** ⬜ Generator-Merges über `LiteThreeWayMerger`/`MergeEngine` an die TX-Schicht anbinden (Sidecar `.gen/*.base`). Offen — wartet auf jc-Lieferung (jc 1.1.2) bzw. Anbindung.
 
 ## 4. Risiken & Gegenmaßnahmen
 
