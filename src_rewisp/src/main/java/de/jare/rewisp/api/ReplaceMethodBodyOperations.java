@@ -7,7 +7,6 @@ package de.jare.rewisp.api;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -30,20 +29,17 @@ import static de.jare.rewisp.api.EditSupport.ctx;
 /**
  * {@code replace_method_body}: replaces the entire body of a method. Spoon is used only for pre-edit analysis
  * (method existence, signature disambiguation, abstract check, auto-import); the change happens
- * exclusively via OpenRewrite.
+ * via REWRITE Lite as an offset splice on the body extent (byte-exact rest of file).
  *
  * @author Janusch Rentenatus
  */
 final class ReplaceMethodBodyOperations {
 
-    /** Recipe-ID in application.yaml. */
-    private static final String RECIPE_ID = "replace-method-body";
-
     private ReplaceMethodBodyOperations() {
     }
 
-    static EditResult replace(EditManager editManager, RewriteEngine engine, EditPipeline pipeline,
-            ProjectEntry entry, ReplaceBodyRequest request) throws IOException {
+    static EditResult replace(de.jare.rewisp.ProjectManager manager, EditManager editManager,
+            RewriteEngine engine, EditPipeline pipeline, ProjectEntry entry, ReplaceBodyRequest request) throws IOException {
         String className = request.className();
         String methodName = request.methodName();
         String signature = request.signature();
@@ -67,9 +63,6 @@ final class ReplaceMethodBodyOperations {
             throw new RewispException(ErrorType.INVALID_PARAMS, bad,
                     ctx("className", className, "methodName", String.valueOf(methodName)));
         }
-
-        EditSupport.requireEngine(engine, "replace_method_body",
-                ctx("tool", "replace_method_body", "className", className, "methodName", methodName));
 
         // ========== PHASE 1: SPOON PRE-ANALYSIS (read-only) ==========
         CtType<?> targetType = EditSupport.requireType(entry, className);
@@ -127,23 +120,23 @@ final class ReplaceMethodBodyOperations {
                             "unresolvedTypes", importResult.unresolvedTypes().toString()));
         }
 
-        // ========== PHASE 2/3: OPENREWRITE EDIT + APPLY ==========
-        // N72: target relativization happens in EditSupport.singleTargetEdit
-
-        Map<String, String> params = new HashMap<>();
-        params.put("className", className);
-        params.put("methodName", methodName);
-        params.put("signature", signature != null ? signature : "");
-        params.put("newBody", newBody != null ? newBody : "");
-        params.put("imports", String.join(",", importResult.importsToAdd()));
-
-        RewriteEdit edit = EditSupport.singleTargetEdit(RECIPE_ID, params, entry, targetFile, false, false,
-                ctx("className", className, "methodName", methodName),
-                "OpenRewrite produced no changes replacing body of " + methodName + ".",
-                "The method may not be found by the recipe. Verify className/methodName/signature.",
-                "replace_method_body: " + className + "." + methodName + " [OpenRewrite]");
-        return EditSupport.apply(pipeline, editManager, engine, entry, edit, request.dryRun(),
-                EditSupport.DEFAULT_COMPILE_HINT, importResult.importsToAdd());
+        // ========== PHASE 2/3: REWRITE-LITE EDIT + APPLY (Offset-Splice auf bodyStart/bodyEnd —
+        // der Rest der Datei bleibt byte-exakt; OpenRewrite in der Edit-Schicht abgelöst) ==========
+        String newContent = de.jare.rewisp.lite.LiteEditSupport.replaceMethodBody(targetFile, className, methodName,
+                signature, newBody, importResult.importsToAdd());
+        var rewritten = new de.jare.rewisp.rewrite.RewrittenFile(newContent,
+                new de.jare.rewisp.snapshot.ContentHasher().sha256(newContent), "MODIFY");
+        var preview = new de.jare.rewisp.rewrite.RewriteResult(Map.of(targetFile, rewritten),
+                java.util.Set.of(), java.util.Set.of(), java.util.List.of());
+        if (request.dryRun()) {
+            return new EditResult(entry.name(), preview, null, true,
+                    entry.modulesDetected(), entry.modulesLoaded(), importResult.importsToAdd());
+        }
+        ProjectEntry updated = editManager.writeFile(entry, targetFile, newContent, null);
+        manager.updateEntry(updated);
+        editManager.logEdit("replace_method_body (lite): " + className + "." + methodName);
+        return new EditResult(updated.name(), preview, null, false,
+                updated.modulesDetected(), updated.modulesLoaded(), importResult.importsToAdd());
     }
 
     // ========== SPOON PRE-ANALYSIS Helpers ==========

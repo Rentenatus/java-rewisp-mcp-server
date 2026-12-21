@@ -576,6 +576,63 @@ public final class LiteEditSupport {
     }
 
     /**
+     * Replaces the body of a method as an offset splice on the lite model's body extent
+     * ({@code bodyStart}/{@code bodyEnd}) — the rest of the file stays byte-exact (unlike a full
+     * lite reprint). {@code newBody} is the block body without enclosing braces. Imports are
+     * inserted textually afterwards.
+     */
+    public static String replaceMethodBody(Path file, String className, String methodName, String signature,
+                                           String newBody, List<String> importsToAdd) throws IOException {
+        return replaceMethodBody(de.jare.rewisp.util.SourceFiles.readText(file), className, methodName, signature,
+                newBody, importsToAdd);
+    }
+
+    /** String-based variant of {@link #replaceMethodBody(Path, String, String, String, String, List)}. */
+    public static String replaceMethodBody(String source, String className, String methodName, String signature,
+                                           String newBody, List<String> importsToAdd) {
+        LiteCompilationUnit unit = JavaLiteParserService.parse(source);
+        TypeDecl t = findType(unit, className);
+        if (t == null) {
+            throw new RewispException(ErrorType.TYPE_NOT_FOUND,
+                    "Class not found in lite model: " + className, Map.of("className", className));
+        }
+        List<String> sigParams = signature == null || signature.isBlank()
+                ? List.of() : de.jare.rewisp.edit.SourceCodeUtils.splitTopLevelCommas(signature);
+        de.jare.javaparser.lite.MethodDecl m = null;
+        for (de.jare.javaparser.lite.MethodDecl cand : t.getMethods()) {
+            if (!cand.getName().equals(methodName)) continue;
+            if (!sigParams.isEmpty() && !signatureMatches(cand, sigParams)) continue;
+            m = cand;
+            break;
+        }
+        if (m == null) {
+            throw new RewispException(ErrorType.METHOD_NOT_FOUND,
+                    "Method '" + methodName + "' not found in " + t.getName(),
+                    Map.of("className", className, "methodName", methodName));
+        }
+        if (m.getBodyStart() < 0) {
+            throw new RewispException(ErrorType.NO_BODY,
+                    "Method '" + methodName + "' has no body (abstract or interface method).",
+                    Map.of("className", className, "methodName", methodName));
+        }
+        // Einrueckung der Zeile, in der die '{' steht
+        int bodyStart = m.getBodyStart();
+        int lineStart = source.lastIndexOf('\n', bodyStart - 1) + 1;
+        int p = lineStart;
+        while (p < bodyStart && (source.charAt(p) == ' ' || source.charAt(p) == '\t')) p++;
+        String methodIndent = source.substring(lineStart, p);
+        String innerIndent = methodIndent + "    ";
+        StringBuilder inner = new StringBuilder("\n");
+        String body = newBody == null ? "" : newBody;
+        for (String line : body.split("\r?\n", -1)) {
+            inner.append(line.isBlank() ? "\n" : innerIndent + line + "\n");
+        }
+        inner.append(methodIndent);
+        String result = source.substring(0, bodyStart + 1) + inner + source.substring(m.getBodyEnd() - 1);
+        return de.jare.rewisp.edit.SourceCodeUtils.insertImports(result, importsToAdd);
+    }
+
+    /**
      * Sets the package declaration (move_class) — text-based splice, so the rest of the file
      * stays byte-exact (charset/line-endings preserved); afterwards the given imports are inserted.
      */

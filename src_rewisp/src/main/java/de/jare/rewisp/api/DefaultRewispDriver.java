@@ -249,7 +249,7 @@ public class DefaultRewispDriver implements RewispDriver {
 
     @Override
     public EditResult replaceMethodBody(ReplaceBodyRequest request) {
-        return editing(request.project(), entry -> ReplaceMethodBodyOperations.replace(editManager(), engine,
+        return editing(request.project(), entry -> ReplaceMethodBodyOperations.replace(manager, editManager(), engine,
                 pipeline, entry, request));
     }
 

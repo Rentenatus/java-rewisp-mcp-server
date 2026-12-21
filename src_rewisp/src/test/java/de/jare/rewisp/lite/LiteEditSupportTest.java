@@ -234,4 +234,18 @@ class LiteEditSupportTest {
                 java.util.List.of(new LiteEditSupport.RefSite(3, 20), new LiteEditSupport.RefSite(3, 25)));
         assertEquals(1, out2.split("TODO: signature of handle", -1).length - 1);
     }
+
+    @Test
+    void replaceMethodBody_splicesOnlyTheBodyExtent() throws Exception {
+        String src = "class B {\n    int calc(int x) {\n        return x * 2; // double\n    }\n\n    void other() {}\n}\n";
+        Path f = javaFile("B.java", src);
+        String out = LiteEditSupport.replaceMethodBody(f, "B", "calc", "int", "return x + 1;", null);
+        assertTrue(out.contains("return x + 1;"), out);
+        assertTrue(!out.contains("x * 2"), out);
+        // Rest der Datei byte-ident (Kommentar, andere Methode, Leerzeile)
+        assertTrue(out.contains("// double") == false, out); // Kommentar war im alten Body
+        assertTrue(out.contains("void other() {}"), out);
+        assertTrue(out.contains("\n\n    void other()"), out);
+        assertTrue(out.startsWith("class B {\n    int calc(int x) {\n"), out);
+    }
 }
