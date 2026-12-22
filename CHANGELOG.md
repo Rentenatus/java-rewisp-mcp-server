@@ -12,7 +12,24 @@ Conventions:
 
 ## Unreleased
 
-### 2026-12-22 — Sandbox-Test des MCP (alle 15 Edit-Tools live gegen rewisp-standalone.jar): N124–N126 behoben (uncommitted)
+### 2026-12-22 — N127–N130 behoben (jeweils eigener Commit auf feature/rewisp-lite)
+
+- **N127 POSIX-Pfade:** `ProjectLoader.resolveSource` löst auf Windows jetzt `/tmp/...` → `%TEMP%`/`%TMP%`
+  und `~/...` → `user.home` auf, wenn der as-is-Pfad nicht existiert (Fehlermeldung nennt Quelle + aufgelösten Pfad).
+  Tests: `ProjectLoaderPathTest` (5/5). Commit `62e2e58`.
+- **N128 edit_line-Guard:** neues `validate` (default true) — ein edit_line, der die .java-Datei syntaktisch
+  kaputt macht, wird abgelehnt (Lite-Parse des Ergebnisses, erste Fehlermeldung in der Antwort, nichts
+  geschrieben); `validate=false` schreibt trotzdem. 3 neue Tests in `EditLineToolTest` (18/18 grün). Commit `207cdcf`.
+- **N129 status-Tool:** neu — Version, Uptime, geladene Projekte, aktive Search-Sessions
+  (`SearchSessions.listAll()`), aggregierte Usage-Stats. `StatusToolTest` 2/2. Commit `6c85bb4`.
+- **N130 malformed JSON auf stdin:** `JsonLineGuardInputStream` validiert zeilenweise; kaputte Frames werden
+  mit JSON-RPC `-32700` beantwortet und übersprungen (Reader-Loop überlebt), gültige byte-exact durchgereicht.
+  Backstop: DefaultUncaughtExceptionHandler löst das EOF-Latch aus → Grace-Shutdown statt Hänger.
+  `JsonLineGuardInputStreamTest` 2/2; SourceHygieneTest-Allowlist für die eine bewusste stdout-Klasse.
+  Live verifiziert: init + malformed line + status + tools/list → `-32700` + alle Antworten + exit 0. Commit folgt.
+- Alle 7 Bug-Files in docs/bugs/ (N124–N130) auf „behoben“ gesetzt.
+
+### 2026-12-22 — Sandbox-Test des MCP (alle 15 Edit-Tools live gegen rewisp-standalone.jar): N124–N126 behoben (Commit 0616085)
 
 - **N124 load_java_project lenient (kaputte Haupt-Quellen):** neues `lenient=true` am Load — bei PARSE_ERROR wird der Load mit den fehlerhaften Dateien wiederholt; diese fliegen aus dem Spoon-Modell (per Datei als Input, noclasspath), bleiben aber im Text-Snapshot (reparierbar via edit_line & Co.). Warning im JSON-Output listet die ausgeschlossenen Dateien (`ProjectManager.lenientLoadWarning`), Pfadvergleich root-unempfindlich (Short-/Long-Path, C:/D:). Test: `LoadLenientBrokenSourceTest` (strict → PARSE_ERROR, lenient → p.A im Modell, p.B nicht, Warning gesetzt, nach remove weg). Verifiziert live über MCP: strict load → PARSE_ERROR, `lenient:true` → ok mit warning, search_source sieht kaputte Datei, inspect_class p.B → TYPE_NOT_FOUND.
 - **N125 paralleles Dispatching + verlorene Antworten bei stdin-Close:** Tool-Calls laufen jetzt strikt seriell auf einem eigenen Thread (`rewisp-tool-serial`) in Eingabereihenfolge — load_java_project ist garantiert vor nachfolgenden Edits fertig (Fire-and-Forget-Batch aus 22 Requests liefert jetzt alle 21 Antworten, vorher "no project found"-Race). Shutdown: stdin-EOF → Drain des Tool-Executors (max 60s) → closeGracefully mit Timeout → `halt(0)` (Shutdown-Hook blockiert nicht mehr). Verifiziert live: kompletter Batch feuert auf einmal → alle Antworten da, sauberer Exit.

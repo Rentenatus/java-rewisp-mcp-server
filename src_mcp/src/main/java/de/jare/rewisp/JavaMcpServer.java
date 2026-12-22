@@ -362,7 +362,17 @@ public class JavaMcpServer {
 
         // stdin-EOF (Client trennt) beendet den Server: der Transport meldet das nicht selbst nach aussen
         CountDownLatch latch = new CountDownLatch(1);
-        System.setIn(new de.jare.rewisp.util.EofSignalingInputStream(System.in, latch::countDown));
+        // N130: JsonLineGuard beantwortet malformed Frames mit -32700 und haelt den Reader-Loop am
+        // Leben (sonst starb der SDK-Reader-Thread und der Server hing ewig, EOF wurde nicht signalisiert)
+        System.setIn(new de.jare.rewisp.util.EofSignalingInputStream(
+                new de.jare.rewisp.util.JsonLineGuardInputStream(System.in), latch::countDown));
+        // N130-Backstop: stirbt doch ein SDK-Reader-Thread an einer Exception, nicht ewig haengen,
+        // sondern das EOF-Latch ausloesen -> Grace-Shutdown wie bei stdin-close
+        Thread.setDefaultUncaughtExceptionHandler((thread, ex) -> {
+            log.error("Uncaught exception in thread {} — triggering graceful shutdown (N130 backstop)",
+                    thread.getName(), ex);
+            latch.countDown();
+        });
 
         McpJsonMapper jsonMapper = new JacksonMcpJsonMapperSupplier().get();
         StdioServerTransportProvider transportProvider = new StdioServerTransportProvider(jsonMapper);

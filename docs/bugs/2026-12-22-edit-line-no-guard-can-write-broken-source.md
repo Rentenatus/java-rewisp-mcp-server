@@ -1,7 +1,7 @@
 # Bug: `edit_line` ohne Guard — syntaktisch kaputte Datei wird kommentarlos geschrieben (N128)
 
 - **Datum:** 2026-12-22
-- **Status:** offen
+- **Status:** behoben 2026-12-22 — Fix siehe CHANGELOG
 - **Schwere:** niedrig/mittel (Stale-Hinweis kommt erst danach)
 - **Quelle:** Sandbox-Test 2026-12-22 — edit_line mit falscher lineNumber auf B.java
 
