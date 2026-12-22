@@ -86,7 +86,37 @@ public final class LiteEditSupport {
                     || className.equals(prefix.isEmpty() ? t.getName() : prefix + "$" + t.getName())) {
                 return new TypeHit(t, depth);
             }
+            TypeHit anon = findAnonHit(t, className, fqn, depth);
+            if (anon != null) {
+                return anon;
+            }
             TypeHit nested = findHit(t.getNestedTypes(), className, fqn, depth + 1);
+            if (nested != null) {
+                return nested;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Anonymous classes ({@code new X() { ... }}) attached to field initializers or enum constants
+     * are their own {@link TypeDecl} (kind ANONYMOUS) hanging off the {@link FieldDecl}. They are
+     * addressable like javac names them: {@code Owner$1}, {@code Owner$2}, ... — numbered per owner
+     * type in declaration order. Only field-level anonymous classes are visible to the lite model;
+     * ones created inside method bodies stay opaque initializer blobs.
+     */
+    private static TypeHit findAnonHit(TypeDecl owner, String className, String ownerFqn, int depth) {
+        int n = 0;
+        for (FieldDecl f : owner.getFields()) {
+            TypeDecl anon = f.getAnonymousClass();
+            if (anon == null) continue;
+            n++;
+            String anonFqn = ownerFqn + "$" + n;
+            if (className.equals(owner.getName() + "$" + n) || className.equals(anonFqn)
+                    || className.equals(anonFqn.replace('.', '$'))) {
+                return new TypeHit(anon, depth + 1);
+            }
+            TypeHit nested = findHit(anon.getNestedTypes(), className, anonFqn, depth + 2);
             if (nested != null) {
                 return nested;
             }

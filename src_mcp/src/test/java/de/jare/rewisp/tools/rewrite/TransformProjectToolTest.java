@@ -292,6 +292,36 @@ class TransformProjectToolTest {
     }
 
     @Test
+    void transform_replaceMethodBody_targetsFieldLevelAnonymousClass() throws Exception {
+        Path a = srcDir.resolve("A.java");
+        Files.writeString(a, """
+            class A {
+                Runnable r = new Runnable() {
+                    public void run() {
+                        System.out.println("old");
+                    }
+                };
+                void m() {}
+            }
+            """);
+        ProjectEntry entry = loadProject();
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("recipeId", "replace-method-body");
+        args.put("parameters", Map.of("className", "A$1", "methodName", "run",
+                "newBody", "System.out.println(\"new\");"));
+        args.put("dryRun", false);
+        CallToolResult result = tool.handle(null, req(args));
+        assertFalse(result.isError(), text(result));
+        String out = Files.readString(a);
+        assertTrue(out.contains("System.out.println(\"new\");"), out);
+        assertTrue(!out.contains("old"), out);
+        // Rest der Datei bleibt unberührt
+        assertTrue(out.contains("void m() {}"), out);
+        mgr.remove(entry.name());
+    }
+
+    @Test
     void transform_invalidPattern_rejectedAsInvalidParams() throws Exception {
         Files.writeString(srcDir.resolve("A.java"), "class A { int f() { return 1; } }\n");
         ProjectEntry entry = loadProject();

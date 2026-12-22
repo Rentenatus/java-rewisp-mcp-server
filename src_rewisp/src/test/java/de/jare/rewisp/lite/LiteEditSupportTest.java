@@ -248,4 +248,40 @@ class LiteEditSupportTest {
         assertTrue(out.contains("\n\n    void other()"), out);
         assertTrue(out.startsWith("class B {\n    int calc(int x) {\n"), out);
     }
+
+    @Test
+    void findType_anonymousClassAddressableAsOwnerDollarN() {
+        String src = "package p;\nclass A {\n"
+                + "    Runnable r = new Runnable() {\n"
+                + "        public void run() { System.out.println(\"x\"); }\n"
+                + "    };\n"
+                + "    Runnable s = new Runnable() {\n"
+                + "        public void run() { System.out.println(\"y\"); }\n"
+                + "    };\n"
+                + "}\n";
+        LiteCompilationUnit unit = de.jare.javaparser.lite.JavaLiteParserService.parse(src);
+        assertNotNull(LiteEditSupport.findType(unit, "A$1"));
+        assertNotNull(LiteEditSupport.findType(unit, "A$2"));
+        assertNotNull(LiteEditSupport.findType(unit, "p.A$1"));
+        assertEquals(de.jare.javaparser.lite.TypeKind.ANONYMOUS,
+                LiteEditSupport.findType(unit, "A$1").getKind());
+    }
+
+    @Test
+    void replaceMethodBody_insideFieldLevelAnonymousClass() {
+        String src = "package p;\nclass A {\n"
+                + "    Runnable r = new Runnable() {\n"
+                + "        public void run() {\n"
+                + "            System.out.println(\"old\");\n"
+                + "        }\n"
+                + "    };\n"
+                + "    void m() {}\n"
+                + "}\n";
+        String out = LiteEditSupport.replaceMethodBody(src, "A$1", "run", "", "System.out.println(\"new\");", null);
+        assertTrue(out.contains("System.out.println(\"new\");"), out);
+        assertTrue(!out.contains("old"), out);
+        // Rest der Datei byte-ident: Feld-Header, andere Methode, Layout
+        assertTrue(out.contains("Runnable r = new Runnable() {"), out);
+        assertTrue(out.contains("    void m() {}"), out);
+    }
 }
