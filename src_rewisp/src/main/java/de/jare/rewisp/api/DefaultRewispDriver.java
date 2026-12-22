@@ -407,12 +407,47 @@ public class DefaultRewispDriver implements RewispDriver {
     public ReferenceResult findReferences(String project, String className, String memberName,
             String memberKind, List<String> parameterTypes) {
         ProjectEntry entry = readEntry(project);
-        CtType<?> target = type(entry, className, "Type not found: ");
-        List<ReferenceFinder.Reference> refs = ReferenceFinder.find(entry.model(), target, memberName,
-                memberKind, parameterTypes, entry.originalProjectDir());
-        List<Reference> out = refs.stream()
-                .map(r -> new Reference(r.file(), r.location(), r.owner(), r.description())).toList();
-        return new ReferenceResult(entry.name(), out, ReferenceFinder.files(refs).size());
+        try {
+            CtType<?> target = type(entry, className, "Type not found: ");
+            List<ReferenceFinder.Reference> refs = ReferenceFinder.find(entry.model(), target, memberName,
+                    memberKind, parameterTypes, entry.originalProjectDir());
+            List<Reference> out = refs.stream()
+                    .map(r -> new Reference(r.file(), r.location(), r.owner(), r.description())).toList();
+            return new ReferenceResult(entry.name(), out, ReferenceFinder.files(refs).size());
+        } catch (RewispException e) {
+            // jc-LiteUsageQuery-Fallback: wenn der Typ im Spoon-Modell fehlt (z.B. lenient load mit
+            // kaputter Datei), liefern wir untypisierte Regex-Treffer ueber das LiteProject
+            if (!de.jare.rewisp.model.ErrorType.TYPE_NOT_FOUND.name().equals(e.code())) throw e;
+            return liteUsageFallback(entry, className, memberName, memberKind);
+        }
+    }
+
+    /** Fallback via jc {@code LiteUsageQuery}: regex ueber maskierte Rohtexte, optionaler Import-Filter. */
+    private ReferenceResult liteUsageFallback(ProjectEntry entry, String className, String memberName,
+                                              String memberKind) {
+        try {
+            java.nio.file.Path root = de.jare.rewisp.analysis.SpoonModelService.resolveSourceRoot(entry);
+            java.nio.file.Path base = root != null ? root : entry.projectDir();
+            de.jare.javaparser.lite.LiteProject lp =
+                    de.jare.javaparser.lite.JavaLiteProjectService.loadProject(base, entry.name());
+            String simple = className.contains(".") ? className.substring(className.lastIndexOf('.') + 1) : className;
+            boolean method = memberKind != null && memberKind.toLowerCase().contains("method");
+            String regex = "\\b" + java.util.regex.Pattern.quote(memberName)
+                    + (method ? "\\s*\\(" : "\\b");
+            // Import-Filter nur bei package-qualifiziertem Namen — same-package braucht keinen Import
+            String importFilter = className.contains(".") ? simple : null;
+            List<de.jare.javaparser.lite.LiteUsageQuery.UsageHit> hits = de.jare.javaparser.lite.LiteUsageQuery
+                    .search(lp, java.util.regex.Pattern.compile(regex), importFilter);
+            List<Reference> out = hits.stream()
+                    .map(h -> new Reference(h.file(), "line " + h.line(), "(lite fallback, untyped)",
+                            h.matchedText().trim()))
+                    .toList();
+            return new ReferenceResult(entry.name(), out,
+                    (int) out.stream().map(Reference::file).distinct().count());
+        } catch (Exception e) {
+            throw new RewispException(de.jare.rewisp.model.ErrorType.DOMAIN_ERROR.name(),
+                    "lite usage fallback failed for " + className + "." + memberName + ": " + e.getMessage());
+        }
     }
 
     @Override
