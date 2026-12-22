@@ -89,6 +89,33 @@ public class EditManager implements de.jare.rewisp.snapshot.TransactionOverlay {
     private final Map<Path, String> writtenContentHashes = new ConcurrentHashMap<>();
     private final ContentHasher hasher = new ContentHasher();
 
+    /** jc LiteUndoHistory (global, tx-ids sind Dateipfade) — Undo der Lite-Edits, best-effort. */
+    private final de.jare.javaparser.lite.LiteUndoHistory undoHistory = new de.jare.javaparser.lite.LiteUndoHistory();
+
+    /** Globale Undo-History der Lite-Edits. */
+    public de.jare.javaparser.lite.LiteUndoHistory undoHistory() {
+        return undoHistory;
+    }
+
+    /**
+     * Merkt sich den Vorher-Stand einer .java-Datei in der Lite-Undo-History (jc). Best-effort:
+     * Parsefehler werden geloggt und nicht geworfen.
+     */
+    public void recordUndo(Path file, String beforeContent) {
+        if (file == null || beforeContent == null || !file.toString().endsWith(".java")) {
+            return;
+        }
+        try {
+            var unit = de.jare.javaparser.lite.JavaLiteParserService.parse(beforeContent);
+            var tx = undoHistory.begin(file.toString());
+            undoHistory.record(tx, file.toString(), unit, null,
+                    de.jare.javaparser.lite.LiteUndoHistory.MemberKind.TYPE, file.getFileName().toString());
+            undoHistory.commit(tx);
+        } catch (Exception e) {
+            LOG.debug("recordUndo failed for {}: {}", file, e.getMessage());
+        }
+    }
+
     /** N59: hash of the content this manager last wrote to {@code file}, or null. */
     public String writtenContentHash(Path file) {
         return file == null ? null : writtenContentHashes.get(PathUtils.canonical(file));
@@ -186,6 +213,15 @@ public class EditManager implements de.jare.rewisp.snapshot.TransactionOverlay {
             return entry; // no fingerprint update until commit
         }
 
+        // jc-LiteUndoHistory: Vorher-Stand merken (best-effort)
+        if (Files.isRegularFile(file)) {
+            try {
+                recordUndo(file, SourceFiles.readText(file));
+            } catch (Exception e) {
+                LOG.debug("recordUndo (writeFile) failed for {}: {}", file, e.getMessage());
+            }
+        }
+
         // 3. Detect existing line ending and preserve it
         Charset charset = Files.exists(file) ? SourceFiles.charsetOf(file) // ISO-8859-1-Dateien bleiben ISO-8859-1
                 : charsetHints.getOrDefault(PathUtils.canonical(file), StandardCharsets.UTF_8);
@@ -281,6 +317,13 @@ public class EditManager implements de.jare.rewisp.snapshot.TransactionOverlay {
             return false;
         }
         transactionState.commit(result.committedFiles(), result.committedDeletions());
+        // jc-LiteUndoHistory: Baselines der committeten Dateien als Vorher-Stand merken
+        result.committedFiles().forEach(f -> {
+            java.util.Optional<String> base = txBaselines.get(PathUtils.canonical(f));
+            if (base != null) {
+                recordUndo(f, base.orElse(null));
+            }
+        });
         txBaselines.clear();
         result.committedDeletions().forEach(f -> {
             removedFiles.add(PathUtils.canonical(f));

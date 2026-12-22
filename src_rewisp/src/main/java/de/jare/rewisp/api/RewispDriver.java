@@ -269,6 +269,9 @@ public interface RewispDriver {
     ReferenceResult findReferences(String project, String className, String memberName, String memberKind,
             List<String> parameterTypes);
 
+    /** Undoes the last committed lite edit of a project (jc {@code LiteUndoHistory}). */
+    UndoResult undoLastEdit(String project);
+
     /** Implementations of an interface or abstract class (transitive, incl. nested types). */
     ImplementationResult findImplementations(String project, String className);
 
@@ -551,6 +554,9 @@ public interface RewispDriver {
 
     /** Result of {@link #findReferences}. */
     record ReferenceResult(String project, List<Reference> references, int fileCount) { }
+
+    /** Result of {@link #undoLastEdit}: restored files + note. */
+    record UndoResult(String project, List<String> restoredFiles, String note) { }
 
     /**
      * Common result of the rewrite edits. With {@code dryRun} nothing is written; {@code dryRunSnapshot}

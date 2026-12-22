@@ -422,6 +422,41 @@ public class DefaultRewispDriver implements RewispDriver {
         }
     }
 
+    @Override
+    public UndoResult undoLastEdit(String project) {
+        ProjectEntry entry = readEntry(project);
+        ProjectLock.lock();
+        try {
+            var history = editManager().undoHistory();
+            var committed = history.getCommitted();
+            final ProjectEntry baseEntry = entry;
+            final java.nio.file.Path root = de.jare.rewisp.util.PathUtils.canonical(entry.originalProjectDir());
+            // letzte committete Transaktion, deren Edit in dieses Projekt faellt
+            var tx = committed.stream().filter(t -> t.edits().stream().anyMatch(
+                            e -> e.description() != null && java.nio.file.Path.of(e.description())
+                                    .toAbsolutePath().normalize().startsWith(root)))
+                    .reduce((first, second) -> second) // letzte
+                    .orElseThrow(() -> new RewispException(
+                            de.jare.rewisp.model.ErrorType.NOT_FOUND.name(),
+                            "Nothing to undo for project '" + baseEntry.name() + "'."));
+            List<String> restored = new ArrayList<>();
+            for (var edit : tx.edits()) {
+                java.nio.file.Path f = java.nio.file.Path.of(edit.description());
+                if (!f.toAbsolutePath().normalize().startsWith(root)) continue;
+                String content = de.jare.javaparser.lite.JavaLitePrinter.print(edit.unit());
+                entry = editManager().writeFile(entry, f, content, null);
+                manager.updateEntry(entry);
+                restored.add(f.toString());
+            }
+            history.undoLastCommitted();
+            return new UndoResult(entry.name(), restored, "undone: " + restored.size() + " file(s)");
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        } finally {
+            ProjectLock.unlock();
+        }
+    }
+
     /** Fallback via jc {@code LiteUsageQuery}: regex ueber maskierte Rohtexte, optionaler Import-Filter. */
     private ReferenceResult liteUsageFallback(ProjectEntry entry, String className, String memberName,
                                               String memberKind) {
