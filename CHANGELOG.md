@@ -12,6 +12,16 @@ Conventions:
 
 ## Unreleased
 
+### 2026-12-22 — jc feature/repo-split-four-levels (b319e2b..1a4da65) eingebunden: N131 gefixt, jc-Suite 467/467, rewisp-Suite gruen
+
+- jc `cef316e` fix(N131): trailing comments bleiben an ihrer Member-Zeile (JavaLitePrinter) —
+  Sandbox-verifiziert mit Jar 22:15: `private String label = "a";   // trailing comment` bleibt
+  nach `add_field` unverrueckt stehen.
+- jc `1a4da65`: Parser-Refactor + @interface-Source-Parsing gefixt (inspect_class -> ANNOTATION,
+  Compile-Guard lehnt ungueltige Annotation-Elemente korrekt ab).
+- jc `b319e2b`: Mirror-Fixtures statt externer Repo-Corpus-Guards.
+- jc-Suite 467/467 grün; rewisp-Suite grün (478 core / 443 mcp); Jar 22:15 gegen neue jc-Jar gebaut.
+
 ### 2026-12-22 — N127–N130 behoben (jeweils eigener Commit auf feature/rewisp-lite)
 
 - **N127 POSIX-Pfade:** `ProjectLoader.resolveSource` löst auf Windows jetzt `/tmp/...` → `%TEMP%`/`%TMP%`

@@ -357,7 +357,8 @@ public class JavaMcpServer {
                 new TransactionTools.Commit(projectManager, editManager).build(),
                 new TransactionTools.Rollback(projectManager, editManager).build(),
                 new TransactionTools.GetEditSummary(projectManager, editManager).build(),
-                new TransactionTools.GetDiff(projectManager, editManager).build()
+                new TransactionTools.GetDiff(projectManager, editManager).build(),
+                new de.jare.rewisp.tools.txn.UndoLastEditTool(projectManager, editManager).build()
         );
 
         // stdin-EOF (Client trennt) beendet den Server: der Transport meldet das nicht selbst nach aussen

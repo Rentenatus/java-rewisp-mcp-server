@@ -109,7 +109,26 @@ final class LiteTransformRunner {
         for (TypeDecl t : types) {
             String fqn = prefix.isEmpty() ? t.getName() : prefix + "." + t.getName();
             out.add(Map.entry(fqn, t));
+            collectAnonTypes(t, fqn, out);
             collectTypes(t.getNestedTypes(), fqn, out);
+        }
+    }
+
+    /**
+     * Anonymous classes ({@code new X() { ... }}) on field initializers / enum constants are their
+     * own TypeDecl (kind ANONYMOUS) on the field. They are collected as {@code Owner$1}, {@code Owner$2}, ...
+     * (numbered per owner in declaration order), mirroring {@code LiteEditSupport.findType} addressing.
+     */
+    private static void collectAnonTypes(TypeDecl owner, String ownerFqn, List<Map.Entry<String, TypeDecl>> out) {
+        int n = 0;
+        for (var f : owner.getFields()) {
+            TypeDecl anon = f.getAnonymousClass();
+            if (anon == null) continue;
+            n++;
+            String anonFqn = ownerFqn + "$" + n;
+            out.add(Map.entry(anonFqn, anon));
+            collectAnonTypes(anon, anonFqn, out);
+            collectTypes(anon.getNestedTypes(), anonFqn, out);
         }
     }
 
@@ -143,8 +162,9 @@ final class LiteTransformRunner {
                 for (var e : typesOf(content)) {
                     String fqn = e.getKey();
                     String simple = e.getValue().getName();
+                    String lastSeg = fqn.substring(fqn.lastIndexOf('.') + 1);
                     if (className != null && !className.equals(simple) && !className.equals(fqn)
-                            && !className.equals(fqn.replace('.', '$'))) continue;
+                            && !className.equals(fqn.replace('.', '$')) && !className.equals(lastSeg)) continue;
                     if (matcher != null && !matcher.matchesType(fqn)) continue;
                     for (MethodDecl m : e.getValue().getMethods()) {
                         if (methodName != null && !m.getName().equals(methodName)) continue;
@@ -169,8 +189,10 @@ final class LiteTransformRunner {
             if (!cur.equals(read(editManager, f))) {
                 writes.put(f, cur);
             } else {
-                // Fallback: anonyme innere Klassen (new X() { ... }) sind im Lite-Modell opaque
-                // Initializer-Bloecke — Method Bodies dort per Raw-Text-Splice ersetzen
+                // Fallback: anonyme Klassen, die lokal in Methodenrümpfen erzeugt werden
+                // (Runnable r = new Runnable() { ... }), bleiben im Lite-Modell opaque Blobs —
+                // Method Bodies dort per Raw-Text-Splice ersetzen. Feld-level anonyme Klassen
+                // (Owner$1) werden dagegen oben bereits modellbasiert adressiert.
                 String name = methodName != null ? methodName
                         : (matcher != null ? matcher.namePattern() : null);
                 if (name != null && !name.equals("*")
@@ -186,8 +208,10 @@ final class LiteTransformRunner {
 
     /**
      * Replaces the body of every method named {@code methodName} inside anonymous class bodies
-     * ({@code new X() { ... }}) via masked raw-text splice. The lite model keeps anonymous bodies
-     * as opaque initializer blobs, so this fallback works directly on the text.
+     * ({@code new X() { ... }}) via masked raw-text splice. Field-level anonymous classes are
+     * already handled on the model (addressable as {@code Owner$1}); this fallback covers the
+     * remaining ones — anonymous classes created locally inside method bodies stay opaque
+     * initializer blobs in the lite model, so the splice works directly on the text.
      */
     private static String replaceInAnonymousBlocks(String content, String methodName, String newBody) {
         String masked = LiteEditSupport.maskLiteralsAndComments(content);
@@ -259,7 +283,9 @@ final class LiteTransformRunner {
                 for (var e : typesOf(content)) {
                     String fqn = e.getKey();
                     String simple = e.getValue().getName();
-                    if (className != null && !className.equals(simple) && !className.equals(fqn)) continue;
+                    String lastSeg = fqn.substring(fqn.lastIndexOf('.') + 1);
+                    if (className != null && !className.equals(simple) && !className.equals(fqn)
+                            && !className.equals(lastSeg)) continue;
                     if (matcher != null && !matcher.matchesType(fqn)) continue;
                     if ("field".equals(scope)) {
                         for (var fd : e.getValue().getFields()) {
