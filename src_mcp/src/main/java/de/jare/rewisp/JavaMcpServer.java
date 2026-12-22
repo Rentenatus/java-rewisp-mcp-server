@@ -296,6 +296,7 @@ public class JavaMcpServer {
                 new LoadJavaProjectTool(projectManager).build(),
                 new ListLoadedProjectsTool(projectManager).build(),
                 new de.jare.rewisp.tools.project.UsageStatsTool(projectManager).build(),
+                new de.jare.rewisp.tools.project.StatusTool(projectManager).build(),
                 new UnloadJavaProjectTool(projectManager).build(),
                 new ReloadJavaProjectTool(projectManager).build(),
                 new ProjectMetadataTool(projectManager).build(),

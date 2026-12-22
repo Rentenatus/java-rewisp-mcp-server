@@ -130,6 +130,18 @@ public final class SearchSessions {
         return sessions.remove(id) != null;
     }
 
+    /** All live sessions across all projects (for the {@code status} tool, N129). */
+    public List<SessionInfo> listAll() {
+        sweep();
+        List<SessionInfo> out = new ArrayList<>();
+        sessions.values().stream()
+                .sorted(Comparator.comparing(Session::createdAtMillis))
+                .forEach(s -> out.add(new SessionInfo(s.id(), s.kind(), s.project(),
+                        String.valueOf(s.params()), s.nextOffset(), -1, s.limit(),
+                        false, Instant.ofEpochMilli(s.createdAtMillis()).toString())));
+        return out;
+    }
+
     /** All live sessions of a project, with a staleness flag against the current snapshot key. */
     public List<SessionInfo> list(String project, String currentSnapshotKey) {
         sweep();
