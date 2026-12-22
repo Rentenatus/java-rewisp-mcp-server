@@ -1,7 +1,7 @@
 # Bug: Lite-Splice (add_field/add_method) loest trailing comment von seiner Zeile (N131)
 
 - **Datum:** 2026-12-22
-- **Status:** offen
+- **Status:** behoben 2026-12-22 — jc `cef316e` (trailing comments stay on their member's line); Sandbox-verifiziert mit Jar 22:15
 - **Schwere:** niedrig (kosmetisch — Kommentar bleibt erhalten, wandert aber eine Zeile nach unten)
 - **Quelle:** Sandbox-Roundtrip 2026-12-22, Run A (akribischer Byte-exact-Check mit diff)
 
