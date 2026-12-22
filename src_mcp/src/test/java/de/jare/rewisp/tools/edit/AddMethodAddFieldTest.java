@@ -288,6 +288,56 @@ class AddMethodAddFieldTest {
         mgr.remove(entry.name());
     }
 
+    /** N119: add_method setzt @Override automatisch, wenn die Signatur eine Supertyp-Methode ueberschreibt. */
+    @Test
+    void addMethodOverridingSupertypeGetsOverrideAnnotation() throws Exception {
+        Path iface = srcDir.resolve("Named.java");
+        Files.writeString(iface, "interface Named {\n    String getName();\n}\n");
+        Path impl = srcDir.resolve("Person.java");
+        Files.writeString(impl, "class Person implements Named {\n}\n");
+        ProjectEntry entry = mgr.load(srcDir.toString(), null, null, true, true);
+
+        CallToolResult result = addMethod.handle(null, methodReq(
+                entry.name(), "Person", "getName", "String", null, "public", "return \"x\";"));
+
+        assertFalse(result.isError(), result.content().toString());
+        String written = Files.readString(impl);
+        assertTrue(written.contains("@Override"), written);
+        assertTrue(written.contains("public String getName()"), written);
+
+        // autoOverride=false unterdrueckt die Annotation
+        Files.writeString(impl, "class Person implements Named {\n}\n");
+        mgr.remove(entry.name());
+        entry = mgr.load(srcDir.toString(), null, null, true, true);
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("className", "Person");
+        args.put("methodName", "getName");
+        args.put("returnType", "String");
+        args.put("modifiers", "public");
+        args.put("body", "return \"y\";");
+        args.put("autoOverride", false);
+        CallToolResult off = addMethod.handle(null, new CallToolRequest("add_method", args));
+        assertFalse(off.isError(), off.content().toString());
+        assertFalse(Files.readString(impl).contains("@Override"), Files.readString(impl));
+        mgr.remove(entry.name());
+    }
+
+    /** N119: keine Supertyp-Methode mit gleicher Signatur -> kein @Override. */
+    @Test
+    void addMethodWithoutSupertypeMatchGetsNoOverride() throws Exception {
+        Path file = srcDir.resolve("Solo.java");
+        Files.writeString(file, "class Solo {\n}\n");
+        ProjectEntry entry = mgr.load(srcDir.toString(), null, null, true, true);
+
+        CallToolResult result = addMethod.handle(null, methodReq(
+                entry.name(), "Solo", "compute", "int", null, "public", "return 1;"));
+
+        assertFalse(result.isError(), result.content().toString());
+        assertFalse(Files.readString(file).contains("@Override"), Files.readString(file));
+        mgr.remove(entry.name());
+    }
+
     private static CallToolRequest methodReq(String name, String className, String methodName,
             String returnType, String parameters, String modifiers, String body) {
         Map<String, Object> args = new HashMap<>();

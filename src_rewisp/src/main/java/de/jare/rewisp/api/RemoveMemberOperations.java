@@ -8,7 +8,6 @@ package de.jare.rewisp.api;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -44,11 +43,12 @@ final class RemoveMemberOperations {
     private RemoveMemberOperations() {
     }
 
-    static RemoveMemberResult remove(EditManager editManager, RewriteEngine engine, EditPipeline pipeline,
-            ProjectEntry entry, RemoveMemberRequest request) throws IOException {
+    static RemoveMemberResult remove(de.jare.rewisp.ProjectManager manager, EditManager editManager,
+            RewriteEngine engine, EditPipeline pipeline, ProjectEntry entry, RemoveMemberRequest request)
+            throws IOException {
         String className = request.className();
         String memberName = request.memberName();
-        String scope = request.scope() == null ? "method" : request.scope();
+        String scope = request.scope(); // null = auto-detect aus dem Modell (siehe unten)
         String signature = request.signature();
         // N105: a typo in mode ("haerd") must not silently become "safe" — reject unknown values
         if (request.mode() != null && !"safe".equals(request.mode()) && !"hard".equals(request.mode())) {
@@ -60,11 +60,15 @@ final class RemoveMemberOperations {
 
         EditPipeline.requireEditable(entry);
 
-        EditSupport.requireEngine(engine, "remove_member",
-                ctx("tool", "remove_member", "className", className, "memberName", memberName));
-
         // ========== PHASE 1: SPOON PRE-ANALYSIS (read-only) ==========
         CtType<?> targetType = EditSupport.requireType(entry, className);
+
+        // scope null = auto-erkenne anhand des Modells: Feld ohne gleichnamige Methode -> "field"
+        if (scope == null) {
+            boolean hasField = targetType.getFields().stream().anyMatch(f -> f.getSimpleName().equals(memberName));
+            boolean hasMethod = targetType.getMethods().stream().anyMatch(m -> m.getSimpleName().equals(memberName));
+            scope = hasField && !hasMethod ? "field" : "method";
+        }
 
         Path targetFile = EditSupport.sourceFile(targetType);
         if (targetFile == null) {
@@ -100,37 +104,29 @@ final class RemoveMemberOperations {
                     ctx("className", className, "memberName", memberName, "scope", scope));
         }
 
-        // ========== PHASE 2/3: OPENREWRITE EDIT + APPLY ==========
-        // N72: target relativization happens in EditSupport.singleTargetEdit
-
-        Map<String, String> params = new HashMap<>();
-        params.put("className", className);
-        params.put("memberName", memberName);
-        params.put("scope", scope);
-        params.put("signature", signature != null ? signature : "");
-        params.put("hard", String.valueOf(hard));
-
-        RewriteEdit edit = EditSupport.singleTargetEdit(RECIPE_ID, params, entry, targetFile, false, false,
-                ctx("className", className, "memberName", memberName),
-                "OpenRewrite produced no changes for removing " + memberName
-                        + " from " + className + ".",
-                "The member may not be found by the recipe. Verify className/memberName/signature.",
-                "remove_member: " + scope + " " + memberName + " in " + className
-                        + (hard ? " (hard mode)" : "") + " [OpenRewrite]");
-        // Hard mode ist die ausdrueckliche Zustimmung, hängende Referenzen zu hinterlassen: keine Kompilierpruefung
-        if (hard) edit = edit.withoutCompileCheck();
-        var outcome = pipeline.preview(entry, entry.name(), engine, edit, request.dryRun(),
-                EditSupport.DEFAULT_COMPILE_HINT);
-        if (outcome.dryRun()) {
-            return new RemoveMemberResult(new EditResult(entry.name(), outcome.preview(), outcome.dryRunSnapshot(),
+        // ========== PHASE 2/3: REWRITE-LITE EDIT + APPLY (OpenRewrite in der Edit-Schicht abgelöst) ==========
+        String newContent = de.jare.rewisp.lite.LiteEditSupport.removeMember(EditSupport.readCurrent(editManager, targetFile),
+                className, memberName, scope, signature);
+        var rewritten = new de.jare.rewisp.rewrite.RewrittenFile(newContent,
+                new de.jare.rewisp.snapshot.ContentHasher().sha256(newContent), "MODIFY");
+        var preview = new de.jare.rewisp.rewrite.RewriteResult(Map.of(targetFile, rewritten),
+                java.util.Set.of(), java.util.Set.of(), java.util.List.of());
+        // hard-Modus: Compile-Check überspringen (dangling references sind beabsichtigt)
+        if (!hard) {
+            EditSupport.requireCompiles(pipeline, entry, preview, Map.of(), EditSupport.DEFAULT_COMPILE_HINT);
+        }
+        if (request.dryRun()) {
+            return new RemoveMemberResult(new EditResult(entry.name(), preview, null,
                     true, entry.modulesDetected(), entry.modulesLoaded(), List.of()), hard, references, List.of());
         }
-        entry = pipeline.commit(entry, editManager, outcome.preview(), edit);
+        ProjectEntry updated = editManager.writeFile(entry, targetFile, newContent, null);
+        manager.updateEntry(updated);
+        editManager.logEdit("remove_member (lite): " + scope + " " + memberName + " in " + className);
 
         // Unresolved string-literal references
-        List<String> stringRefs = scanStringLiterals(entry, memberName);
-        return new RemoveMemberResult(new EditResult(entry.name(), outcome.preview(), null, false,
-                entry.modulesDetected(), entry.modulesLoaded(), List.of()), hard, references, stringRefs);
+        List<String> stringRefs = scanStringLiterals(updated, memberName);
+        return new RemoveMemberResult(new EditResult(updated.name(), preview, null, false,
+                updated.modulesDetected(), updated.modulesLoaded(), List.of()), hard, references, stringRefs);
     }
 
     /**
@@ -145,8 +141,10 @@ final class RemoveMemberOperations {
                     .filter(m -> m.getSimpleName().equals(memberName))
                     .collect(Collectors.toList());
             if (matching.isEmpty()) {
+                boolean fieldExists = targetType.getFields().stream().anyMatch(f -> f.getSimpleName().equals(memberName));
                 return new String[]{ErrorType.MEMBER_NOT_FOUND.name(),
-                        "Method '" + memberName + "' not found in " + targetType.getQualifiedName()};
+                        "Method '" + memberName + "' not found in " + targetType.getQualifiedName()
+                        + (fieldExists ? " — but a field '" + memberName + "' exists; use scope=\"field\"" : "")};
             }
             if (signature != null && !signature.isBlank()) {
                 List<String> sigParams = SourceCodeUtils.splitTopLevelCommas(signature);
@@ -165,8 +163,10 @@ final class RemoveMemberOperations {
             boolean found = targetType.getFields().stream()
                     .anyMatch(f -> f.getSimpleName().equals(memberName));
             if (!found) {
+                boolean methodExists = targetType.getMethods().stream().anyMatch(m -> m.getSimpleName().equals(memberName));
                 return new String[]{ErrorType.MEMBER_NOT_FOUND.name(),
-                        "Field '" + memberName + "' not found in " + targetType.getQualifiedName()};
+                        "Field '" + memberName + "' not found in " + targetType.getQualifiedName()
+                        + (methodExists ? " — but a method '" + memberName + "' exists; use scope=\"method\"" : "")};
             }
         }
         return null;

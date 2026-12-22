@@ -30,8 +30,12 @@ class SourceHygieneTest {
 
     @Test
     void mainCodeNeverWritesToStdout() throws Exception {
+        // N130: JsonLineGuardInputStream schreibt bewusst JSON-RPC-Parse-Error-Responses (-32700)
+        // auf stdout — das ist Protokoll-Verkehr, kein Stray-Print, und bewusst ausgenommen.
+        java.util.Set<String> STDOUT_ALLOWLIST = java.util.Set.of("JsonLineGuardInputStream.java");
         for (String root : new String[] {"src/main/java", "../src_mcp/src/main/java"}) {
             for (Path p : javaFiles(root)) {
+                if (STDOUT_ALLOWLIST.contains(p.getFileName().toString())) continue;
                 String text = Files.readString(p);
                 assertTrue(!text.contains("System" + ".out") && !text.contains("printStack" + "Trace"),
                         p + " schreibt auf stdout oder nutzt printStackTrace; stdout gehoert dem MCP-Protokoll");

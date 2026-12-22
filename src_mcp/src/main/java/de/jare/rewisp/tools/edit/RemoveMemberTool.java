@@ -61,18 +61,18 @@ public class RemoveMemberTool extends BaseEditTool {
 
     @Override protected String toolName() { return "remove_member"; }
     @Override protected String toolDescription() {
-        return "[REWRITE] Remove a method or field. Safe mode (default): refuses if references exist. "
+        return "[jsonCasted Lite Parser] Remove a method or field. Safe mode (default): refuses if references exist. "
                 + "Hard mode: removes regardless (also skips the compile check) and lists dangling references. "
                 + "For overloaded methods, provide the optional 'signature' parameter "
                 + "(comma-separated parameter types, e.g. 'int, String') to disambiguate. "
-                + "Edit via OpenRewrite; Spoon only for pre-edit analysis.";
+                + "Edit via the jsonCasted Lite Parser; Spoon only for pre-edit analysis.";
     }
     @Override protected Map<String, Object> toolProperties() {
         return Map.of(
             "name", Map.of("type", "string", "description", "Project name or alias"),
             "className", Map.of("type", "string", "description", "Fully qualified class name"),
             "memberName", Map.of("type", "string", "description", "Method or field name to remove"),
-            "scope", Map.of("type", "string", "description", "'method' or 'field' (default: method)"),
+            "scope", Map.of("type", "string", "description", "'method' or 'field' (default: auto-detect — field when only a field with that name exists, otherwise method)"),
             "mode", Map.of("type", "string", "description", "'safe' (default) or 'hard'"),
             "signature", Map.of("type", "string", "description", "Comma-separated parameter types (e.g. 'int, String') to disambiguate overloaded methods"),
             "dryRun", Map.of("type", "boolean", "description", "If true, only preview the changes - no files are written")
@@ -95,7 +95,7 @@ public class RemoveMemberTool extends BaseEditTool {
         boolean hard = result.hard();
         StringBuilder sb = new StringBuilder();
         sb.append("Removed: ").append(className).append(".").append(memberName)
-                .append(" (").append(hard ? "hard" : "safe").append(" mode) [OpenRewrite]\n");
+                .append(" (").append(hard ? "hard" : "safe").append(" mode) [lite]\n");
         if (hard && !result.danglingReferences().isEmpty()) {
             sb.append("WARNING: Dangling references that will not compile:\n");
             for (String ref : result.danglingReferences()) sb.append("  ").append(ref).append("\n");

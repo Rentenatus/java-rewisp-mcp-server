@@ -8,7 +8,11 @@
 
 ## Basic principle
 
-> **Spoon reads, OpenRewrite writes, the disk is the only source of truth.**
+> **Spoon reads, the jsonCasted Lite Parser writes, the disk is the only source of truth.**
+> (Since the 2026-12-21 cutover the write layer is REWRITE Lite = `de.jare.javaparser.lite`
+> from the jsonCasted artifact — OpenRewrite is fully removed. See
+> `docs/UMSTELLUNGSKONZEPT-rewisp-lite.md`. Sections below that still mention OpenRewrite
+> recipes/engines are historical (pre-cutover) and marked as such.)
 
 rewisp is an MCP server (stdio, JSON-RPC) that analyzes and structurally modifies Java source code. Three layers:
 
@@ -28,9 +32,9 @@ rewisp is an MCP server (stdio, JSON-RPC) that analyzes and structurally modifie
                             ▼ Snapshot (contents + SHA-256)
  ┌───────────────────────────────────────────────────────────┐
  │ REWRITE — modification (writing)                BaseEditTool│
- │  Recipe (OpenRewrite, JavaTemplate) → preview (files,      │
- │  diff) → EditManager (transaction buffer, fingerprint lock,│
- │  backup, atomic write, line endings)                       │
+ │  Lite-Edit (byte-exact splice / POJO+printer) → preview    │
+ │  (files, diff) → EditManager (transaction buffer,         │
+ │  fingerprint lock, backup, atomic write, line endings)     │
  └──────────────────────────┬────────────────────────────────┘
                             ▼
  ┌───────────────────────────────────────────────────────────┐
@@ -44,7 +48,7 @@ rewisp is an MCP server (stdio, JSON-RPC) that analyzes and structurally modifie
 | Layer | Task | Classes (selection) |
 |-------|------|---------------------|
 | **SPOON** | build model, answer queries, analyze edits upfront | `ProjectManager`, `ProjectBuildHelpers.createLauncher`, `tools.read.*` (in `src_mcp`), `SpoonModelService`, `AutoImportResolver`, `TypeErasureChecker` |
-| **REWRITE** | run recipes, buffer/write the result | `OpenRewriteEngineImpl`, `rewrite/recipes/*`, `EditManager`, `TransactionState`, `BaseEditTool` (in `src_mcp`), `SnapshotService`, `RewriteStateService` |
+| **REWRITE** | compute + buffer/write lite edits | `lite/LiteEditSupport`, `api/*Operations`, `api/LiteTransformRunner` + `lite/LiteRecipeCatalog`, `EditManager`, `TransactionState`, `BaseEditTool` (in `src_mcp`), `SnapshotService`, `RewriteStateService` (OpenRewrite classes removed 2026-12-21) |
 | **DISK** | persistence, backup, fingerprint source | `EditManager` (write), `ProjectLoader` (clone/unpack), `WorkspaceWatcher` (watching) |
 
 ---
@@ -56,13 +60,13 @@ rewisp is an MCP server (stdio, JSON-RPC) that analyzes and structurally modifie
 | Package | Contents |
 |---------|----------|
 | `.` (root) | `ProjectManager` (facade: load/reload/unload, access to the services), `ProjectLoader` (path/Git/archive), `BuildDetector`, `JdkClasspathResolver`, `VersionLoader`, `Warmup` |
-| `api` | **Java interface to the backend:** `RewispDriver`, `DefaultRewispDriver`, `RewispException`, `RewriteEdit`, `EditPipeline`, `EditSupport` plus the operations interfaces (`ProjectOperations`, `SourceQueries`, `TypeQueries`, `TransactionOperations`, `*Operations` for the edits) |
+| `api` | **Java interface to the backend:** `RewispDriver`, `DefaultRewispDriver`, `RewispException`, `EditPipeline`, `EditSupport` plus the operations interfaces (`ProjectOperations`, `SourceQueries`, `TypeQueries`, `TransactionOperations`, `*Operations` incl. `GenMergeOperations`); `RewriteEdit` removed with OpenRewrite |
 | `project` | `ProjectRegistry` (loaded projects, lookup, dirty/expiry), `ProjectLock` |
 | `analysis` | `SpoonModelService` (Spoon model **only from the rewrite state**, source roots, `ensureModel`/`validateEdit`), `ReferenceFinder`, `SignatureFormatter`, `TypeLookup`, `SpoonTempFiles` |
 | `lombok` | `LombokDetector`, `LombokDelomboker`, `LombokMemberPredictor` |
 | `build` | `MavenBuildResolver`, `GradleBuildResolver`, `BuildContextService` (cache), `BuildContext`/`ModuleContext`, `PomUtils`, `ResolveOptions`, diagnostic/error codes |
 | `edit` | `EditManager` (write pipeline, implements `TransactionOverlay`), `TransactionState`, `TransactionCommitter`, `BackupService`, `AtomicFiles`, `FingerprintValidator`, `AutoImportResolver`, `TypeErasureChecker`, `LineEndings`, `BackupConfig`, `ClassSourceGenerator`, `SourceCodeUtils`, `DryRunPreview`, `StringLiteralScanner`, `ProjectClassLoader` |
-| `rewrite` | `RewriteEngine`/`OpenRewriteEngineImpl`, `RecipeRegistry`/`YamlRecipeRegistry`, request/result types; `recipes/*` (10 recipes + `RecipeSupport`) |
+| `lite` | **jsonCasted Lite Parser adapter:** `LiteEditSupport` (parse, splices, POJO edits), `LiteRecipeCatalog`, `LiteSignatureMatcher` |
 | `snapshot` | `SnapshotService` (capture with race detection, refresh), `RewriteStateService` (effective rewrite state), `TransactionOverlay`, `SnapshotListener`, `ContentHasher`, `DirtyChecker`, `WorkspaceWatcher` (+`FileChangeListener`), `ChangeTracker`, `WorkspaceRegistry` (allowlist), `IgnoreRules`, `ProjectState`/`ProjectSnapshot` |
 | `model` | `ProjectEntry` (+factory), `Fingerprint`, `ProjectLoadException`, `ErrorType` |
 | `observability` | `Phases` (interface for phase timings; the MCP side registers there as listener) |
@@ -83,13 +87,15 @@ Note: a package `validation/` and the classes `RewriteTransactionManager`, `Plan
 
 ---
 
-## Tool inventory (53, registered by `JavaMcpServer.start()`)
+## Tool inventory (57, registered by `JavaMcpServer.start()`; updated 2026-12-22)
 
 | Category | Count | Base class | Tools |
 |----------|-------|------------|-------|
-| Project lifecycle | 10 | `BaseProjectTool` (8), `McpTool` (`load_java_project`) | `load_java_project`, `list_loaded_projects`, `unload_java_project`, `reload_java_project`, `project_metadata`, `project_refresh_build`, `check_project_dirty`, `typecheck_project`, `reboot_spoon`, `get_usage_stats` |
-| Analysis (SPOON) | 10 | `BaseReadTool` | `list_classes`, `inspect_class`, `inspect_method`, `inspect_field`, `get_file_content`, `get_element_position`, `search_source`, `find_references`, `find_implementations`, `get_type_hierarchy` |
-| Edits (REWRITE + EDIT) | 15 | `BaseEditTool` | `edit_line`, `rename_symbol`, `replace_method_body`, `add_method`, `add_field`, `remove_member`, `add_annotation`, `remove_annotation`, `edit_annotation`, `rewrite_signature`, `add_package`, `add_class`, `move_class`, `transform_project`, `list_recipes` |
+| Project lifecycle | 10 | `BaseProjectTool` (8), `McpTool` (`load_java_project`) | `load_java_project` (incl. `includeTests=true`/`"lenient"`), `list_loaded_projects`, `unload_java_project`, `reload_java_project` (incl. `lenient=true`), `project_metadata`, `project_refresh_build`, `check_project_dirty`, `typecheck_project`, `reboot_spoon`, `get_usage_stats` |
+| Analysis (SPOON, paginated) | 10 | `BaseReadTool` | `list_classes`, `inspect_class`, `inspect_method`, `inspect_field`, `get_file_content`, `get_element_position`, `search_source` (limit/offset/pathGlob/wholeWord), `find_references`, `find_implementations`, `get_type_hierarchy` |
+| Edits (REWRITE Lite + EDIT) | 15 | `BaseEditTool` | `edit_line`, `rename_symbol`, `replace_method_body` (incl. ctors), `add_method` (auto `@Override`), `add_field` (`validate` flag), `remove_member`, `add_annotation`, `remove_annotation`, `edit_annotation`, `rewrite_signature`, `add_package`, `add_class`, `move_class`, `transform_project`, `list_recipes` |
+| Generator merge | 1 | `BaseEditTool` | `merge_generated` (three-way merge, sidecar `.gen/*.base`) |
+| Search sessions | 3 | `BaseReadTool` | `search_next`, `search_list`, `search_close` (see [KONZEPT-search-pagination.md](KONZEPT-search-pagination.md)) |
 | JSON editing | 13 | `BaseTool` (`tools/json/JsonTools`) | `json_load`, `json_sessions`, `json_tree`, `json_get`, `json_find`, `json_search`, `json_set_value`, `json_undo`, `json_redo`, `json_diff`, `json_save`, `json_validate`, `json_close` (backend: `de.jare.jsoncasted.server.JsonEditServer` from jsonCasted_edit, MCP-free; see [JSON-MCP-DESIGN.md](JSON-MCP-DESIGN.md)) |
 | Transactions | 5 | `BaseEditTool` | `begin_transaction`, `commit_transaction`, `rollback_transaction`, `get_edit_summary`, `get_transaction_diff` |
 
@@ -105,7 +111,7 @@ Since 2026-10-26 the lifecycle tools inherit from `BaseProjectTool` (WK-06): no 
 2. **Editable?** `ProjectEntry.editable`; not editable → domain error.
 3. **Snapshot refresh** (`refreshSnapshotForEdit`): if the project is dirty, the affected files (narrow scope) or all files (broad scope, `captureStable` with double read) are re-read; inside a transaction the buffered contents are overlaid on top.
 4. **Pre-edit analysis (SPOON):** `AutoImportResolver` (imports), `TypeErasureChecker`, duplicate/reference checks — **against the Spoon model**, which can be stale after edits (bugs #11, #16).
-5. **Preview (REWRITE):** `OpenRewriteEngineImpl.preview` parses all scope files in one `parseInputs` call, runs the recipe, returns changed files (before/after). `dryRun=true` ends here.
+5. **Preview (REWRITE / jsonCasted Lite Parser):** the lite edit computes the changed files (before/after) via splice or POJO+printer; a Spoon D2 model of the result is built and the edit is rejected with `EDIT_BREAKS_COMPILATION` when it would not compile. `dryRun=true` ends here (returns the diff + `dryRunSnapshot`).
 6. **Write:** `EditManager.writeFile` — fingerprint validation, backup on the first edit of a file, line endings preserved, atomic write. With an open transaction only buffering happens; `commit_transaction` writes everything, `rollback_transaction` discards.
 7. **Follow-up:** `ProjectEntry` is marked "dirty/edited"; `ProjectManager.ensureSpoonModel` rebuilds the Spoon model on the next read access from the rewrite state (snapshot + dirty files + transaction overlay) as soon as it is stale (Spoon only reads from the rewrite state).
 
@@ -134,7 +140,7 @@ These sections replace the earlier statements "Each layer only reads from the la
 | Fingerprint lock on every edit | also applies after own writes: `EditManager.writeFile` and commit update the fingerprint; self-deleted/moved paths (`removedFiles`) are excepted. Multi-file edits check all fingerprints upfront (`BaseEditTool.writeAll`). Keys are canonical paths (`PathUtils.canonical`). |
 | Event bus "prioritizing, non-blocking" | **package `event` removed (as of 2026-11-23):** no more bus; `SnapshotListener` in `snapshot` has no consumers in production. |
 | Filesystem watcher delivers dirty information | **since D4 (2026-10-31) only build configuration:** the watcher no longer watches `src` trees and only reports `pom.xml`/`build.gradle*`/`settings.gradle*`/`gradle.properties`; source changes are detected by the snapshot-based dirty check (hashes). |
-| `application.yaml` controls limits | since AP-5.18 the file only contains read keys: `workspace.*`, `rewrite.recipes` and `org.slf4j.simpleLogger.*`. The earlier placeholders (`maxChangedFiles`, `build.*`, `validation.*`, `spoon.*`) are removed. |
+| `application.yaml` controls limits | since AP-5.18 the file only contains read keys: `workspace.*` and `org.slf4j.simpleLogger.*`. The earlier placeholders (`maxChangedFiles`, `build.*`, `validation.*`, `spoon.*`, `rewrite.recipes`) are removed. |
 
 Detailed findings: [`docs/review/`](review/).
 
@@ -142,13 +148,15 @@ Detailed findings: [`docs/review/`](review/).
 
 ## Architecture decisions
 
-### ADR-001: Spoon vs. OpenRewrite
+### ADR-001: Spoon vs. write engine
 
-**Status:** implemented · **Date:** 2026-10-02 (migration completed)
+**Status:** superseded 2026-12-21 by the jsonCasted Lite Parser cutover (`docs/UMSTELLUNGSKONZEPT-rewisp-lite.md`) · originally implemented 2026-10-02 with OpenRewrite
 
-- **Spoon** only for reading/analysis. **OpenRewrite** for all edit operations. No Spoon fallback on write; if OpenRewrite fails, a structured error is returned.
+- **Spoon** only for reading/analysis (unchanged). **Write engine:** originally OpenRewrite, since 2026-12-21 exclusively the **jsonCasted Lite Parser** (`de.jare.javaparser.lite`). No fallback engine on write; if the lite edit fails, a structured error is returned.
 
-- **Rationale:** Spoon is strong at AST analysis, OpenRewrite at preserving transformations (formatting/comments outside touched regions remain byte-exact).
+- **Rationale:** Spoon is strong at typed analysis; the Lite parser is signature-level and fault-tolerant (bodies stay opaque blobs, parse errors become ErrorNodes) and writes byte-exact splices — unchanged code keeps its exact bytes, files are never re-formatted wholesale. Caller updates are typed Spoon references spliced at their positions, not regex.
+
+- The recipe-approach table and engine properties below are **historical (OpenRewrite era)** and kept for reference only.
 
 Recipe approach per tool (checked against the code):
 
@@ -203,9 +211,9 @@ Historical note: at the 2026-10-25 review the fingerprints looked almost dead (o
 
 ## Known limitations
 
-### OpenRewrite auto-format in touched regions
+### Historical (pre-2026-12-21): OpenRewrite auto-format in touched regions
 
-OpenRewrite formats code that a recipe newly generates (JavaTemplate) in the parser's default style. Example: `edit_annotation` with `newAttributes="since=\"1.0\""` produces `@Deprecated(since = "1.0")` (spaces around `=`).
+Obsolete since the Lite cutover — lite edits are byte-exact splices, unchanged regions are never re-formatted. Historically: OpenRewrite formatted code that a recipe newly generated (JavaTemplate) in the parser's default style. Example: `edit_annotation` with `newAttributes="since=\"1.0\""` produces `@Deprecated(since = "1.0")` (spaces around `=`).
 
 Scope (empirically 2026-10-02): only newly written snippets; unchanged regions remain byte-exact. In `rewrite-java` 8.90.4 there is no option to suppress formatting on the `JavaTemplate.Builder`. **Mitigation:** `dryRun=true` shows exactly what changes beforehand.
 
@@ -229,7 +237,7 @@ Since 2026-11-18 the project consists of two Maven modules under a parent POM:
 
 | Module | Contents | Dependencies |
 |--------|----------|--------------|
-| `src_rewisp` (`rewisp-core`) | backend: read with Spoon, write with OpenRewrite, snapshot, build resolution, transactions | Spoon, OpenRewrite, JGit, commons-compress, snakeyaml, slf4j-api; **no MCP SDK, no Jackson 3** |
+| `src_rewisp` (`rewisp-core`) | backend: read with Spoon, write with the jsonCasted Lite Parser, snapshot, build resolution, transactions | Spoon, jsonCasted (bringt `de.jare.javaparser.lite`), JGit, commons-compress, snakeyaml, slf4j-api; **no MCP SDK, no Jackson 3** (OpenRewrite dependency removed 2026-12-21) |
 | `src_mcp` (`rewisp-mcp`) | `JavaMcpServer`, `tools/*` (53 tools), `ToolCallGuard`, `UsageStats`, fat JAR | `rewisp-core`, MCP SDK, Jackson 3, slf4j-simple |
 
 Rules:
@@ -257,7 +265,7 @@ rewisp/
 ├── settings-central.xml            # local Maven settings against Maven Central (see comment in the file)
 ├── build/                          # Maven output of the modules, e.g. build/rewisp-mcp/rewisp-standalone.jar (gitignored)
 ├── src_rewisp/                     # backend (rewisp-core), NO MCP libraries
-│   ├── pom.xml                     # Spoon 11.3.0, OpenRewrite 8.90.4, JGit, snakeyaml; produces a test-jar
+│   ├── pom.xml                     # Spoon 11.3.0, jsonCasted 1.1.2 (Lite Parser), JGit, snakeyaml; produces a test-jar
 │   ├── src/main/java/de/jare/rewisp/   # analysis, api, build, edit, lombok, model, observability, project, rewrite, snapshot, util
 │   ├── src/main/resources/         # application.yaml, version.properties
 │   └── src/test/                   # 478 backend tests (counted 2026-11-23), fixtures (src/test/resources), testsupport/ (shared test helpers)

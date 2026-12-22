@@ -10,6 +10,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 
+import de.jare.javaparser.lite.JavaLiteParserService;
+import de.jare.javaparser.lite.merge.LiteNorm;
 import de.jare.rewisp.ProjectManager;
 import de.jare.rewisp.api.RewispDriver.EditLineRequest;
 import de.jare.rewisp.api.RewispDriver.EditLineResult;
@@ -49,16 +51,44 @@ final class EditLineOperations {
                     ctx("file", filePath));
         }
 
-        // Three-layer architecture: check file existence via snapshot (REWRITE layer)
-        ProjectState state = manager.getProjectState(entry.name());
+        // Three-layer architecture: check file existence via snapshot (REWRITE layer).
+        // effectiveSnapshot: dirty Files — z.B. nach dem eigenen writeFile — werden frisch
+        // von der Platte geholt, der Stale-Check laeuft konservativ ueber den Fingerprint
+        // (N115: eigene Writes bleiben ohne manuelles Reload editierbar, externe nicht).
+        var effective = manager.effectiveSnapshot(entry);
+        Path root = PathUtils.canonical(entry.originalProjectDir());
         // In einer Transaktion hat der gepufferte Inhalt Vorrang vor Snapshot und Platte
         String pendingContent = file != null ? editManager.getPendingChanges().get(PathUtils.canonical(file)) : null;
         if (pendingContent == null
-                && (state == null || state.snapshot() == null
-                    || !EditManager.fileExistsInSnapshot(state.snapshot().files(), file))) {
+                && (effective == null
+                    || !EditManager.fileExistsInSnapshot(effective.files(), root, file))) {
             // Fallback to Files.exists for absolute paths outside project
             if (file != null && !Files.exists(file)) {
                 throw new RewispException(ErrorType.DOMAIN_ERROR, "File not found: " + file);
+            }
+        }
+
+        // Fail-closed bei stale Snapshot (N115): Platte wird gegen den zuletzt bekannten Stand
+        // geprueft — der Fingerprint wird nach Load UND nach jedem eigenen Write aktualisiert,
+        // daher bleiben eigene Writes ohne manuelles Reload editierbar (self-refresh), externe
+        // Aenderungen werden aber weiterhin abgelehnt, es sei denn, expectedFingerprint passt
+        // zum aktuellen Platten-Fingerprint — dann wird frisch von Platte gelesen.
+        boolean readFromDisk = false;
+        if (pendingContent == null && file != null && Files.isRegularFile(file)) {
+            // konservativ: nur Fingerprint-Vergleich (kein Hash-Rescue — der liegt in writeFile)
+            if (!de.jare.rewisp.edit.FingerprintValidator.matchesDisk(entry, file, null)) {
+                String currentFp = de.jare.rewisp.edit.FingerprintValidator.currentFingerprint(entry, file);
+                String exp = request.expectedFingerprint();
+                if (exp == null || !exp.equals(currentFp)) {
+                    throw new RewispException(ErrorType.DOMAIN_ERROR,
+                            "Stale snapshot for '" + filePath + "': the file changed on disk since the last scan, "
+                                    + "so line " + lineNumber + " may no longer be the intended one. "
+                                    + "Call get_file_content (or reload_java_project) to refresh, then retry with "
+                                    + "expectedFingerprint=" + currentFp + ".",
+                            ctx("file", filePath, "lineNumber", lineNumber, "currentFingerprint", currentFp,
+                                    "suggestion", "get_file_content / reload_java_project, then pass expectedFingerprint"));
+                }
+                readFromDisk = true;
             }
         }
 
@@ -67,8 +97,10 @@ final class EditLineOperations {
         String fileContent;
         if (pendingContent != null) {
             fileContent = LineEndings.normalizeForMatch(pendingContent);
-        } else if (file != null && state != null && state.snapshot() != null) {
-            fileContent = EditManager.getFileContentFromSnapshot(state.snapshot().files(), file);
+        } else if (readFromDisk) {
+            fileContent = LineEndings.readNormalized(file);
+        } else if (file != null && effective != null) {
+            fileContent = EditManager.getFileContentFromSnapshot(effective.files(), root, file);
             if (fileContent != null) {
                 fileContent = LineEndings.normalizeForMatch(fileContent);
             } else {
@@ -105,13 +137,27 @@ final class EditLineOperations {
         String oldLine = lines[lineNumber - 1];
         lines[lineNumber - 1] = normalizedNewContent;
 
+        String newFileContent = String.join("\n", lines);
+
+        // N128: Guard — ein edit_line, der die Datei syntaktisch kaputt macht, wird abgelehnt
+        // (Default validate=true; validate=false schreibt trotzdem)
+        if (request.validate() && file != null && file.toString().endsWith(".java")) {
+            var unit = JavaLiteParserService.parse(newFileContent);
+            if (LiteNorm.hasErrors(unit)) {
+                String firstErr = unit.getErrors().isEmpty() ? "parse error"
+                        : unit.getErrors().get(0).getMessage();
+                throw new RewispException(ErrorType.DOMAIN_ERROR,
+                        "edit_line would produce unparseable Java in " + filePath + " (line " + lineNumber + "): "
+                                + firstErr + " — nothing written. Fix the line, or pass validate=false to write anyway.",
+                        ctx("file", filePath, "lineNumber", lineNumber));
+            }
+        }
+
         // DRY RUN: nichts schreiben, nur Vorschau der Zeilenänderung
         if (request.dryRun()) {
             return new EditLineResult(entry.name(), true, file, lineNumber, oldLine, normalizedNewContent,
                     entry.modulesDetected(), entry.modulesLoaded());
         }
-
-        String newFileContent = String.join("\n", lines);
 
         // Write via EditManager (preserves line ending, validates fingerprint)
         ProjectEntry updated = editManager.writeFile(entry, file, newFileContent, request.expectedFingerprint());
@@ -127,6 +173,7 @@ final class EditLineOperations {
      * Three-layer architecture: uses snapshot for file existence checks when available.
      */
     private static Path resolveFile(ProjectManager manager, ProjectEntry entry, String filePath) {
+        Path root = PathUtils.canonical(entry.originalProjectDir());
         Path p = Path.of(filePath);
         if (p.isAbsolute()) return p;
 
@@ -138,7 +185,7 @@ final class EditLineOperations {
         Path srcDir = entry.projectDir();
         if (srcDir != null) {
             Path resolved = srcDir.resolve(filePath);
-            if (snapshotFiles != null && EditManager.fileExistsInSnapshot(snapshotFiles, resolved)) {
+            if (snapshotFiles != null && EditManager.fileExistsInSnapshot(snapshotFiles, root, resolved)) {
                 return resolved;
             }
             // Fallback to Files.exists for files not in snapshot (e.g., generated files)
@@ -147,7 +194,7 @@ final class EditLineOperations {
         // Try original project dir
         if (entry.originalProjectDir() != null) {
             Path resolved = entry.originalProjectDir().resolve(filePath);
-            if (snapshotFiles != null && EditManager.fileExistsInSnapshot(snapshotFiles, resolved)) {
+            if (snapshotFiles != null && EditManager.fileExistsInSnapshot(snapshotFiles, root, resolved)) {
                 return resolved;
             }
             if (Files.exists(resolved)) return resolved;
@@ -158,7 +205,7 @@ final class EditLineOperations {
         Path sourceRoot = ProjectManager.resolveSourceRoot(entry);
         if (sourceRoot != null && !sourceRoot.equals(srcDir)) {
             Path resolved = sourceRoot.resolve(filePath);
-            if (snapshotFiles != null && EditManager.fileExistsInSnapshot(snapshotFiles, resolved)) {
+            if (snapshotFiles != null && EditManager.fileExistsInSnapshot(snapshotFiles, root, resolved)) {
                 return resolved;
             }
             if (Files.exists(resolved)) return resolved;

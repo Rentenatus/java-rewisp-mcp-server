@@ -5,15 +5,13 @@
  */
 package de.jare.rewisp.testsupport;
 
-import de.jare.rewisp.rewrite.OpenRewriteEngineImpl;
 import de.jare.rewisp.rewrite.RewriteEngine;
-import de.jare.rewisp.rewrite.YamlRecipeRegistry;
 
 /**
- * Test-Unterstützung für OpenRewrite-basierte Edit-Tools.
- *
- * <p>Baut eine vollständige RewriteEngine (YamlRecipeRegistry + OpenRewriteEngineImpl),
- * damit Tests die produktive Pipeline ohne Spoon-Fallback abdecken.</p>
+ * Test-Unterstützung für die Edit-Tools. Nach dem harten Schnitt auf REWRITE Lite gibt es keinen
+ * OpenRewrite-Engine mehr in der Edit-Schicht — die Tools laufen auf dem Lite-Modell
+ * ({@code de.jare.javaparser.lite}); der Engine-Parameter ist nur noch ein unbenutztes Seam und
+ * bleibt in Tests {@code null}.
  *
  * @author Janusch Rentenatus
  */
@@ -23,12 +21,10 @@ public final class RewriteTestSupport {
     }
 
     /**
-     * Erstellt eine RewriteEngine mit den Recipes aus application.yaml
-     * (auf dem Test-Classpath vorhanden).
+     * Liefert {@code null} — nach dem REWRITE-Lite-Cutover existiert keine Engine-Implementierung mehr;
+     * die Edit-Tools benötigen sie nicht.
      */
     public static RewriteEngine newEngine() {
-        YamlRecipeRegistry registry = new YamlRecipeRegistry();
-        registry.loadFromClasspath(RewriteTestSupport.class.getClassLoader());
-        return new OpenRewriteEngineImpl(registry);
+        return null;
     }
 }

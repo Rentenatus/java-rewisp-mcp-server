@@ -156,14 +156,8 @@ class TransformProjectToolTest {
 
     @Test
     void transform_externalYaml_changeType_applies() throws Exception {
-        Path file = srcDir.resolve("Buf.java");
-        Files.writeString(file, """
-            class Buf {
-                Old render() {
-                    return new Old();
-                }
-            }
-            """);
+        // Hard cutover: external OR YAML is rejected in the edit layer — use recipeId instead
+        Files.writeString(srcDir.resolve("Buf.java"), "class Buf {\n    Old render() { return new Old(); }\n}\n");
         Files.writeString(srcDir.resolve("Old.java"), "class Old {}\n");
         ProjectEntry entry = loadProject();
         String yaml = """
@@ -180,23 +174,18 @@ class TransformProjectToolTest {
         args.put("recipeYaml", yaml);
         args.put("dryRun", false);
         CallToolResult result = tool.handle(null, req(args));
-        assertFalse(result.isError(), text(result));
-        String written = Files.readString(file);
-        assertTrue(written.contains("New render()"), written);
-        assertTrue(written.contains("return new New();"), written);
+        assertTrue(result.isError(), text(result));
+        assertTrue(text(result).contains("INVALID_PARAMS"), text(result));
+        assertTrue(text(result).contains("no longer supported"), text(result));
+        assertTrue(Files.readString(srcDir.resolve("Buf.java")).contains("Old render()"), "nothing written");
         mgr.remove(entry.name());
     }
 
     @Test
     void transform_externalYaml_dryRunShowsDiff_nothingWritten() throws Exception {
+        // Hard cutover: external OR YAML rejected before any dry-run output
         Path file = srcDir.resolve("Buf.java");
-        Files.writeString(file, """
-            class Buf {
-                Old render() {
-                    return new Old();
-                }
-            }
-            """);
+        Files.writeString(file, "class Buf {\n    Old render() { return new Old(); }\n}\n");
         Files.writeString(srcDir.resolve("Old.java"), "class Old {}\n");
         ProjectEntry entry = loadProject();
         String yaml = """
@@ -212,14 +201,15 @@ class TransformProjectToolTest {
         args.put("name", entry.name());
         args.put("recipeYaml", yaml);
         CallToolResult result = tool.handle(null, req(args));
-        assertFalse(result.isError(), text(result));
-        assertTrue(text(result).contains("DRY RUN"), text(result));
-        assertTrue(Files.readString(file).contains("Old render()"), "dry run must not write");
+        assertTrue(result.isError(), text(result));
+        assertTrue(text(result).contains("no longer supported"), text(result));
+        assertTrue(Files.readString(file).contains("Old render()"), "nothing written");
         mgr.remove(entry.name());
     }
 
     @Test
     void transform_recipeFileOutsideAllowedRoots_securityError() throws Exception {
+        // Hard cutover: recipeFile is rejected like any external OR YAML (INVALID_PARAMS, nothing read)
         Files.writeString(srcDir.resolve("Calc.java"), "class Calc {}\n");
         Path evil = tempDir.resolve("evil.yml");
         Files.writeString(evil, """
@@ -237,7 +227,8 @@ class TransformProjectToolTest {
         args.put("recipeFile", evil.toString());
         CallToolResult result = tool.handle(null, req(args));
         assertTrue(result.isError());
-        assertTrue(text(result).contains("SECURITY_ERROR"), text(result));
+        assertTrue(text(result).contains("INVALID_PARAMS"), text(result));
+        assertTrue(text(result).contains("no longer supported"), text(result));
         mgr.remove(entry.name());
     }
 
@@ -345,15 +336,10 @@ class TransformProjectToolTest {
 
     @Test
     void transform_externalYaml_stockRecipe_applies() throws Exception {
-        // Bugfix: stock OpenRewrite recipes in recipeYaml must resolve and run (not silent no-op)
+        // Hard cutover: stock OR recipes via recipeYaml are no longer executed — hard error instead.
+        // The lite equivalent is: recipeId=rename-symbol with className/oldName/newName.
         Path file = srcDir.resolve("Calc.java");
-        Files.writeString(file, """
-            class Calc {
-                int compute() {
-                    return 1 + 1;
-                }
-            }
-            """);
+        Files.writeString(file, "class Calc {\n    int compute() {\n        return 1 + 1;\n    }\n}\n");
         ProjectEntry entry = loadProject();
         String yaml = """
             type: specs.openrewrite.org/v1beta/recipe
@@ -369,16 +355,15 @@ class TransformProjectToolTest {
         args.put("recipeYaml", yaml);
         args.put("dryRun", false);
         CallToolResult result = tool.handle(null, req(args));
-        assertFalse(result.isError(), text(result));
-        String written = Files.readString(file);
-        assertTrue(written.contains("calculate()"), written);
+        assertTrue(result.isError(), text(result));
+        assertTrue(text(result).contains("no longer supported"), text(result));
+        assertTrue(Files.readString(file).contains("compute()"), "nothing written");
         mgr.remove(entry.name());
     }
 
     @Test
     void transform_externalYaml_unknownRecipe_failsHardNotSilent() throws Exception {
-        // Bugfix: unresolvable recipeList names were silently dropped by initialize()
-        // (e.g. org.openrewrite.java.ChangeLiteral is only a visitor since OR 8.90.x)
+        // Hard cutover: any external YAML fails hard with INVALID_PARAMS (no silent drop, no OR load)
         Files.writeString(srcDir.resolve("Calc.java"), "class Calc {}\n");
         ProjectEntry entry = loadProject();
         String yaml = """
@@ -397,7 +382,7 @@ class TransformProjectToolTest {
         CallToolResult result = tool.handle(null, req(args));
         assertTrue(result.isError(), text(result));
         assertTrue(text(result).contains("INVALID_PARAMS"), text(result));
-        assertTrue(text(result).contains("org.openrewrite.java.ChangeLiteral"), text(result));
+        assertTrue(text(result).contains("no longer supported"), text(result));
         mgr.remove(entry.name());
     }
 
@@ -424,7 +409,8 @@ class TransformProjectToolTest {
         assertFalse(result.isError());
         String out = text(result);
         assertTrue(out.contains("scope:** required mode string"), out);
-        assertTrue(out.contains("pattern:** optional OpenRewrite MethodMatcher"), out);
+        assertTrue(out.contains("pattern:** optional signature pattern"), out);
+        assertTrue(out.contains("jsonCasted Lite Parser"), out);
     }
 
     @Test
@@ -504,15 +490,10 @@ class TransformProjectToolTest {
 
     @Test
     void transform_externalYaml_replaceMethodBodyWithBodyParam_failsHard_notSilentEmpty() throws Exception {
-        // Bugfix: 'body' ist kein Alias für 'newBody' — früher wurde der Body silent geleert
+        // Hard cutover: external YAML rejected — the lite equivalent is recipeId=replace-method-body
+        // with newBody (unknown parameters there still fail hard, see transform_unknownParameter_rejectedHard)
         Path file = srcDir.resolve("Calc.java");
-        Files.writeString(file, """
-            class Calc {
-                int compute() {
-                    return 1 + 1;
-                }
-            }
-            """);
+        Files.writeString(file, "class Calc {\n    int compute() {\n        return 1 + 1;\n    }\n}\n");
         ProjectEntry entry = loadProject();
         String yaml = """
             type: specs.openrewrite.org/v1beta/recipe
@@ -532,7 +513,6 @@ class TransformProjectToolTest {
         CallToolResult result = tool.handle(null, req(args));
         assertTrue(result.isError(), text(result));
         assertTrue(text(result).contains("INVALID_PARAMS"), text(result));
-        assertTrue(text(result).contains("newBody"), text(result));
         assertTrue(Files.readString(file).contains("return 1 + 1;"), "body must stay unchanged");
         mgr.remove(entry.name());
     }
@@ -623,11 +603,12 @@ class TransformProjectToolTest {
 
     @Test
     void transform_externalYaml_replaceBody_keepsMethodDeclaration() throws Exception {
+        // Hard cutover: external YAML rejected. The lite equivalent (recipeId=replace-method-body
+        // with className/methodName/newBody) keeps the declaration and replaces only the body —
+        // covered by transformWithRecipeId_appliesProjectWide.
         Files.createDirectories(srcDir.resolve("de/jare/tree/ui"));
         Path cont = srcDir.resolve("de/jare/tree/ui/JackEditTreeContainer.java");
-        Path tree = srcDir.resolve("de/jare/tree/ui/JackEditTree.java");
-        Files.writeString(tree, "package de.jare.tree.ui;\nclass JackEditTree {\n    Object getModelCheckBox() { return null; }\n}\n");
-        Files.writeString(cont, "package de.jare.tree.ui;\nclass JackEditTreeContainer {\n    Object modelToggle;\n    Object getModelCheckBox() { return left(); }\n    Object getDiffCheckBox() { return left(); }\n    Object left() { return null; }\n}\n");
+        Files.writeString(cont, "package de.jare.tree.ui;\nclass JackEditTreeContainer {\n    Object modelToggle;\n    Object getModelCheckBox() { return left(); }\n}\n");
         ProjectEntry entry = loadProject();
         String yaml = """
             type: specs.openrewrite.org/v1beta/recipe
@@ -645,12 +626,11 @@ class TransformProjectToolTest {
         args.put("recipeYaml", yaml);
         args.put("dryRun", false);
         CallToolResult result = tool.handle(null, req(args));
-        assertFalse(result.isError(), text(result));
+        assertTrue(result.isError(), text(result));
+        assertTrue(text(result).contains("no longer supported"), text(result));
         String c = Files.readString(cont);
-        System.out.println("### CONTAINER AFTER:\n" + c);
-        assertTrue(c.contains("getModelCheckBox"), "Methode darf nicht entfernt werden:\n" + c);
-        assertTrue(c.contains("getDiffCheckBox"), c);
-        assertTrue(c.contains("return modelToggle;"), c);
+        assertTrue(c.contains("getModelCheckBox"), c);
+        assertTrue(c.contains("return left();"), "nothing written:\n" + c);
         mgr.remove(entry.name());
     }
 

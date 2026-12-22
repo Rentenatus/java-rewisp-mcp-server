@@ -66,12 +66,14 @@ public class AddMethodTool extends BaseEditTool {
 
     @Override
     protected String toolDescription() {
-        return "[REWRITE] Add a new method to an existing class or interface. Checks for erasure collisions. "
+        return "[jsonCasted Lite Parser] Add a new method to an existing class or interface. Checks for erasure collisions. "
                 + "Automatic import resolution applies to types in the signature and body. "
                 + "On an interface: with no body, emits an abstract method (semicolon); "
                 + "with a body, emits a 'default' method (Java 8+). On a class: with no body, "
                 + "emits an empty-bodied method; with a body, emits the full method. "
-                + "Edit via OpenRewrite; Spoon only for pre-edit analysis.";
+                + "@Override is added automatically when the signature overrides a supertype method "
+                + "(disable with autoOverride=false). "
+                + "Edit via the jsonCasted Lite Parser; Spoon only for pre-edit analysis.";
     }
 
     @Override
@@ -88,7 +90,10 @@ public class AddMethodTool extends BaseEditTool {
                 "Optional: list of fully-qualified import names (e.g. ['java.util.List']) "
                 + "to disambiguate types with the same simple name in different packages. "
                 + "Each FQN must be a project type or a loadable JDK class; invalid FQNs are reported as unresolved."),
-            "dryRun", Map.of("type", "boolean", "description", "If true, only preview the changes - no files are written")
+            "dryRun", Map.of("type", "boolean", "description", "If true, only preview the changes - no files are written"),
+            "autoOverride", Map.of("type", "boolean", "description",
+                "If true (default), @Override is added automatically when the new method overrides a "
+                + "supertype method (Spoon check). Set false to suppress.")
         );
     }
 
@@ -103,14 +108,15 @@ public class AddMethodTool extends BaseEditTool {
         String methodName = arg(request, "methodName");
         var result = driver.addMethod(new RewispDriver.AddMethodRequest(arg(request, "name"), className, methodName,
                 arg(request, "returnType"), arg(request, "parameters"), arg(request, "modifiers"),
-                arg(request, "body"), stringListArg(request, "imports"), boolArg(request, "dryRun")));
+                arg(request, "body"), stringListArg(request, "imports"), boolArg(request, "dryRun"),
+                boolArg(request, "autoOverride", true)));
         ToolCallGuard.noteProject(result.project());
         if (result.dryRun()) {
             return dryRunResult(result.preview(), result.dryRunSnapshot());
         }
         StringBuilder sb = new StringBuilder();
         sb.append("Method added: ").append(className).append(".").append(methodName)
-                .append(" [OpenRewrite]\n");
+                .append(" [lite]\n");
         sb.append(formatMultiModuleWarning(result.modulesDetected(), result.modulesLoaded()));
         sb.append(formatDiagnostics(result.preview()));
         return ok(sb);

@@ -99,6 +99,23 @@ class EditLineToolTest {
         assertTrue(written.contains("int b1;"), written);
     }
 
+    /** N115: zwei edit_line-Aufrufe hintereinander (ohne externes Reload dazwischen) muessen gehen —
+     *  der Snapshot wird nach dem eigenen Write frisch von der Platte geholt (self-refresh). */
+    @Test
+    void twoSequentialEditsWithoutReload_work() throws Exception {
+        Path file = srcDir.resolve("S.java");
+        Files.writeString(file, "class S {\nint a;\nint b;\n}\n");
+        ProjectEntry entry = loadProject(file);
+
+        assertFalse(tool.handle(null, mockRequest(entry.name(), file.toString(), 2, "int a1;")).isError());
+        CallToolResult second = tool.handle(null, mockRequest(entry.name(), file.toString(), 3, "int b1;"));
+        assertFalse(second.isError(), second.content().toString());
+
+        String written = Files.readString(file);
+        assertTrue(written.contains("int a1;"), written);
+        assertTrue(written.contains("int b1;"), written);
+    }
+
     /** AP-1.9 / ED:E-48: nach eigenem Edit bleibt eine spaetere externe Aenderung erkennbar. */
     @Test
     void externalChangeAfterOwnEdit_isStillDetected() throws Exception {
@@ -109,8 +126,9 @@ class EditLineToolTest {
         assertFalse(tool.handle(null, mockRequest(entry.name(), file.toString(), 2, "int a1;")).isError());
         Files.writeString(file, "class X {\nint a1;\nint b;\n// extern\n}\n");
 
-        assertThrows(IllegalArgumentException.class, () ->
-                tool.handle(null, mockRequest(entry.name(), file.toString(), 3, "int b1;")));
+        var second = tool.handle(null, mockRequest(entry.name(), file.toString(), 3, "int b1;"));
+        assertTrue(second.isError(), "fail-closed bei stale Snapshot");
+        assertTrue(second.content().toString().contains("Stale snapshot"), second.content().toString());
         assertTrue(Files.readString(file).contains("// extern"));
     }
 
@@ -272,11 +290,97 @@ class EditLineToolTest {
 
     private static CallToolRequest mockRequest(String name, String file,
             int lineNumber, String newContent) {
+        return mockRequest(name, file, lineNumber, newContent, null);
+    }
+
+    private static CallToolRequest mockRequest(String name, String file,
+            int lineNumber, String newContent, Boolean validate) {
         Map<String, Object> args = new HashMap<>();
         args.put("name", name);
         args.put("file", file);
         args.put("lineNumber", lineNumber);
         args.put("newContent", newContent);
+        if (validate != null) args.put("validate", validate);
         return new CallToolRequest("edit_line", args);
+    }
+
+    /** N128: edit_line, der die Datei syntaktisch kaputt macht, wird abgelehnt (Default validate=true). */
+    @Test
+    void validateGuardRejectsLineThatBreaksJavaSyntax() throws Exception {
+        Path file = srcDir.resolve("V.java");
+        Files.writeString(file, "class V {\nint x;\n}\n");
+        ProjectEntry entry = loadProject(file);
+
+        CallToolResult r = tool.handle(null, mockRequest(entry.name(), file.toString(), 2, "return 1;"));
+
+        assertTrue(r.isError(), "kaputt machender Edit muss abgelehnt werden");
+        assertTrue(r.content().toString().contains("unparseable"), r.content().toString());
+        assertEquals("class V {\nint x;\n}\n", Files.readString(file), "Datei darf nicht geschrieben worden sein");
+    }
+
+    /** N128: mit validate=false wird trotzdem geschrieben. */
+    @Test
+    void validateFalseWritesAnyway() throws Exception {
+        Path file = srcDir.resolve("W.java");
+        Files.writeString(file, "class W {\nint x;\n}\n");
+        ProjectEntry entry = loadProject(file);
+
+        CallToolResult r = tool.handle(null, mockRequest(entry.name(), file.toString(), 2, "return 1;", false));
+
+        assertFalse(r.isError(), r.content().toString());
+        assertTrue(Files.readString(file).contains("return 1;"));
+    }
+
+    /** N128: syntaktisch sauberer Edit geht weiterhin durch (Default). */
+    @Test
+    void validateGuardAllowsValidEdit() throws Exception {
+        Path file = srcDir.resolve("U.java");
+        Files.writeString(file, "class U {\nint x;\n}\n");
+        ProjectEntry entry = loadProject(file);
+
+        CallToolResult r = tool.handle(null, mockRequest(entry.name(), file.toString(), 2, "int y = 1;"));
+
+        assertFalse(r.isError(), r.content().toString());
+        assertTrue(Files.readString(file).contains("int y = 1;"));
+    }
+
+    @Test
+    void absoluteFilePath_matchesSnapshot() throws Exception {
+        // F1: Snapshot-Lookup darf nicht an absoluten vs. relativen Keys scheitern
+        Path file = srcDir.resolve("Calc.java");
+        Files.writeString(file, "class Calc {\n    int f() { return 1; }\n}\n");
+        ProjectEntry entry = loadProject(file);
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("file", file.toAbsolutePath().toString()); // absoluter Pfad
+        args.put("lineNumber", 2);
+        args.put("newContent", "    int f() { return 2; }");
+        CallToolResult result = tool.handle(null, new CallToolRequest("edit_line", args));
+        assertFalse(result.isError(), result.content().toString());
+        assertTrue(Files.readString(file).contains("return 2;"), Files.readString(file));
+        mgr.remove(entry.name());
+    }
+
+    @Test
+    void staleSnapshot_externalChange_rejectsUnlessFingerprintMatches() throws Exception {
+        // F2: fail-closed — nach externer Änderung wird edit_line ohne passenden expectedFingerprint abgelehnt
+        Path file = srcDir.resolve("Calc.java");
+        Files.writeString(file, "class Calc {\n    int f() { return 1; }\n}\n");
+        ProjectEntry entry = loadProject(file);
+        // externe Änderung an der Platte (Snapshot ist jetzt stale)
+        Files.writeString(file, "class Calc {\n    // comment\n    int f() { return 1; }\n}\n");
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("file", "Calc.java");
+        args.put("lineNumber", 2);
+        args.put("newContent", "    int f() { return 9; }");
+        CallToolResult result = tool.handle(null, new CallToolRequest("edit_line", args));
+        assertTrue(result.isError(), result.content().toString());
+        assertTrue(result.content().toString().contains("Stale snapshot"), result.content().toString());
+        assertTrue(result.content().toString().contains("currentFingerprint"), result.content().toString());
+        // Datei unverändert
+        assertTrue(Files.readString(file).contains("// comment"), Files.readString(file));
+        assertTrue(Files.readString(file).contains("return 1;"), Files.readString(file));
+        mgr.remove(entry.name());
     }
 }

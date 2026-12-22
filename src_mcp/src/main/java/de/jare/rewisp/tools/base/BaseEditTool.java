@@ -25,7 +25,6 @@
 package de.jare.rewisp.tools.base;
 
 import de.jare.rewisp.api.EditPipeline;
-import de.jare.rewisp.api.RewriteEdit;
 import de.jare.rewisp.edit.DryRunPreview;
 
 
@@ -117,36 +116,6 @@ public abstract class BaseEditTool extends BaseTool {
         }
     }
 
-    /**
-     * Result of the rewrite template: {@code early != null} is the finished response (error or dry run), otherwise
-     * it holds the entry and the rewrite result.
-     */
-    public record RewriteOutcome(CallToolResult early, ProjectEntry entry,
-                                    de.jare.rewisp.rewrite.RewriteResult preview) {
-        public boolean finished() {
-            return early != null;
-        }
-    }
-
-    /**
-     * Phase 2 of the edit tools: preview via the {@link EditPipeline}; errors and dry run become the finished
-     * response. Nothing is written.
-     */
-    protected RewriteOutcome previewRewrite(ProjectEntry entry, String projectName,
-                                            de.jare.rewisp.rewrite.RewriteEngine engine, RewriteEdit edit,
-                                            boolean dryRun) {
-        EditPipeline.Outcome outcome;
-        try {
-            outcome = pipeline.preview(entry, projectName, engine, edit, dryRun, compileRejectionHint());
-        } catch (de.jare.rewisp.api.RewispException e) {
-            return early(domainError(e.code(), e.getMessage(), e.context()));
-        }
-        if (outcome.dryRun()) {
-            return early(dryRunResult(outcome.preview(), outcome.dryRunSnapshot()));
-        }
-        return new RewriteOutcome(null, outcome.entry(), outcome.preview());
-    }
-
     /** Response of a dry run: nothing written, the diff of the preview. */
     protected CallToolResult dryRunResult(de.jare.rewisp.rewrite.RewriteResult preview,
                                           de.jare.rewisp.snapshot.ProjectSnapshot snapshot) {
@@ -155,28 +124,6 @@ public abstract class BaseEditTool extends BaseTool {
                 .append(preview.changedFiles().size()).append(" file(s):\n");
         DryRunPreview.append(sb, preview, snapshot);
         return ok(sb);
-    }
-
-    /** Phase 3 of the edit tools: writes the result files via the EditManager. */
-    protected ProjectEntry commitRewrite(ProjectEntry entry, de.jare.rewisp.edit.EditManager editManager,
-                                         de.jare.rewisp.rewrite.RewriteResult preview, RewriteEdit edit)
-            throws IOException {
-        return pipeline.commit(entry, editManager, preview, edit);
-    }
-
-    /** {@link #previewRewrite} and on success {@link #commitRewrite}; the caller only builds the success message. */
-    protected RewriteOutcome applyRewrite(ProjectEntry entry, String projectName,
-                                          de.jare.rewisp.rewrite.RewriteEngine engine,
-                                          de.jare.rewisp.edit.EditManager editManager, RewriteEdit edit,
-                                          boolean dryRun) throws IOException {
-        RewriteOutcome preview = previewRewrite(entry, projectName, engine, edit, dryRun);
-        if (preview.finished()) return preview;
-        ProjectEntry written = commitRewrite(entry, editManager, preview.preview(), edit);
-        return new RewriteOutcome(null, written, preview.preview());
-    }
-
-    private static RewriteOutcome early(CallToolResult result) {
-        return new RewriteOutcome(result, null, null);
     }
 
     /** Checks that the project is editable; throws otherwise. */

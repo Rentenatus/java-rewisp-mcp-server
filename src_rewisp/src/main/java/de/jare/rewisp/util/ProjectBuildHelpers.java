@@ -660,4 +660,89 @@ public final class ProjectBuildHelpers {
         System.setProperty("java.home", realJavaHome);
         return old;
     }
+
+    private static final Pattern POM_TEST_SOURCE_DIRECTORY =
+            Pattern.compile("<testSourceDirectory>\s*([^<]+?)\s*</testSourceDirectory>");
+
+    /**
+     * Test source roots of a project (only used with {@code includeTests=true} on load):
+     * Maven — per module the custom {@code <testSourceDirectory>} (or {@code src/test/java}),
+     * plus build-helper {@code add-test-source} sources, plus the sibling {@code test} dir when
+     * the module declares a custom {@code <sourceDirectory>} (wjj layout); Gradle —
+     * {@code src/test/java} per module; RAW — {@code src/test/java}, {@code test} or
+     * {@code src_test} at the root when present.
+     */
+    public static List<Path> testSourceDirs(Path projectDir, BuildDetector.BuildInfo buildInfo) {
+        List<Path> result = new ArrayList<>();
+        if (buildInfo.type() == BuildDetector.BuildType.MAVEN) {
+            List<Path> pomDirs = new ArrayList<>();
+            collectPomDirs(projectDir, projectDir, 0, pomDirs);
+            for (Path dir : pomDirs) {
+                for (Path t : pomTestSourceDirs(dir)) {
+                    if (!result.contains(t)) result.add(t);
+                }
+            }
+            return result;
+        }
+        if (buildInfo.type() == BuildDetector.BuildType.GRADLE) {
+            List<Path> gradleDirs = new ArrayList<>();
+            collectModuleSourceDirs(projectDir, projectDir, 0, gradleDirs,
+                    Set.of("build.gradle", "build.gradle.kts"), Set.of("build", "out", ".gradle"));
+            for (Path d : gradleDirs) {
+                Path t = d.resolve("src/test/java");
+                if (Files.isDirectory(t) && !result.contains(t)) result.add(t);
+            }
+            return result;
+        }
+        for (String name : List.of("src/test/java", "test", "src_test")) {
+            Path t = projectDir.resolve(name);
+            if (Files.isDirectory(t)) result.add(t);
+        }
+        return result;
+    }
+
+    /** Test source roots declared in a single module pom (testSourceDirectory + add-test-source). */
+    static List<Path> pomTestSourceDirs(Path moduleDir) {
+        Path pom = moduleDir.resolve(ProjectLayout.POM_FILE);
+        if (!Files.isRegularFile(pom)) return List.of();
+        String xml;
+        try {
+            xml = Files.readString(pom, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return List.of();
+        }
+        xml = XML_COMMENT.matcher(xml).replaceAll("");
+        List<Path> out = new ArrayList<>();
+        Matcher tsd = POM_TEST_SOURCE_DIRECTORY.matcher(xml);
+        if (tsd.find()) {
+            addResolvedSourceDir(moduleDir, tsd.group(1), out);
+        } else {
+            Path def = moduleDir.resolve("src/test/java");
+            if (Files.isDirectory(def)) out.add(def);
+        }
+        // wjj-Layout: custom <sourceDirectory> -> Test-Quellen liegen im Geschwister-Verzeichnis "test"
+        Matcher sd = POM_SOURCE_DIRECTORY.matcher(xml);
+        if (sd.find()) {
+            Path custom = moduleDir.resolve(sd.group(1).trim()).normalize();
+            if (!custom.endsWith(ProjectLayout.MAIN_JAVA_DIR) && Files.isDirectory(custom.getParent())) {
+                Path siblingTest = custom.getParent().resolve("test");
+                if (Files.isDirectory(siblingTest) && !out.contains(siblingTest)) out.add(siblingTest);
+            }
+        }
+        // build-helper add-test-source
+        int bh = xml.indexOf("build-helper-maven-plugin");
+        if (bh >= 0) {
+            int pluginEnd = xml.indexOf("</plugin>", bh);
+            String pluginBlock = pluginEnd > bh ? xml.substring(bh, pluginEnd) : xml.substring(bh);
+            Matcher exec = POM_EXECUTION.matcher(pluginBlock);
+            while (exec.find()) {
+                String body = exec.group();
+                if (body.contains("<goal>add-test-source</goal>")) {
+                    Matcher src = POM_ADD_SOURCE.matcher(body);
+                    while (src.find()) addResolvedSourceDir(moduleDir, src.group(1), out);
+                }
+            }
+        }
+        return out;
+    }
 }

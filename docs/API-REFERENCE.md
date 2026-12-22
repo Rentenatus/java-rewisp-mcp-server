@@ -1,8 +1,8 @@
 # API reference — rewisp
 
 **Version:** 1.1.3
-**Last updated:** 2026-11-30 (tool inventory 40 checked against `JavaMcpServer.start()`; previously 38 on 2026-11-23, deviations at the end)
-**Tools:** 40 MCP tools
+**Last updated:** 2026-12-22 (tool inventory 57 checked against `JavaMcpServer.start()`; edits run on the jsonCasted Lite Parser since the 2026-12-21 cutover — see `docs/UMSTELLUNGSKONZEPT-rewisp-lite.md`)
+**Tools:** 57 MCP tools
 
 ---
 
@@ -11,7 +11,7 @@
 This branch is the lab version of the server, built from the perspective
 of an AI agent working with the server:
 
-- **One write path.** All edits go through OpenRewrite preview →
+- **One write path.** All edits go through the jsonCasted Lite Parser preview →
   EditManager (fingerprint lock, backup, atomic writes,
   line-ending preservation). The old plan-based apply path
   (`rewrite_preview`/`rewrite_apply`/`rewrite_validate`,
@@ -19,19 +19,22 @@ of an AI agent working with the server:
   every edit tool replaces it.
 
 - **Spoon only reads.** Analysis is strictly read-only; edits are
-  exclusively OpenRewrite. OpenRewrite prints losslessly: unchanged code
-  keeps its exact bytes — files are never re-formatted wholesale
-  (`edit_line` is a line-based text edit, byte-exact except the edited line).
-  The server also sends this as `instructions` at initialize, and tool
-  descriptions are tagged `[SPOON]` (reads), `[EDIT]` (line edit),
-  `[REWRITE]` (structure edits), `[PROJECT]` (lifecycle), `[TX]` (transactions).
+  exclusively the jsonCasted Lite Parser (`de.jare.javaparser.lite`, from the
+  jsonCasted artifact — not OpenRewrite). Lite edits are byte-exact splices
+  wherever possible: unchanged code keeps its exact bytes — files are never
+  re-formatted wholesale (`edit_line` is a line-based text edit, byte-exact
+  except the edited line). The server also sends this as `instructions` at
+  initialize, and tool descriptions are tagged `[SPOON]` (reads), `[EDIT]`
+  (line edit), `[REWRITE]` (structure edits), `[PROJECT]` (lifecycle),
+  `[TX]` (transactions).
 
 - **Point edits vs. bulk transforms.** The REWRITE tools edit single target
   elements. For mechanical refactorings across many methods/classes use
-  `transform_project` (one recipe over the whole project, optional `pattern`
-  in OpenRewrite MethodMatcher syntax to hit N targets, external declarative
-  `rewrite.yml` via `recipeYaml`/`recipeFile`, `dryRun` defaults to true);
-  `list_recipes` shows the registered recipe catalog.
+  `transform_project` (one recipe from the Lite catalog over the whole project,
+  optional `pattern` in MethodMatcher-like signature syntax to hit N targets,
+  `dryRun` defaults to true); `list_recipes` shows the Lite recipe catalog.
+  External declarative `rewrite.yml` (`recipeYaml`/`recipeFile`) is no longer
+  supported (rejected with INVALID_PARAMS).
 
 - **Few, powerful tools.** Any individual question that
   `inspect_class`/`search_source`/`find_references` already
@@ -46,10 +49,10 @@ of an AI agent working with the server:
 
 | Tool | Description |
 |------|-------------|
-| `load_java_project` | load project (local path — Windows, MSYS/POSIX `/c/...` and `file:` URI —, Git URL, archive); auto-delombok |
+| `load_java_project` | load project (local path — Windows, MSYS/POSIX `/c/...` and `file:` URI —, Git URL, archive); auto-delombok; `includeTests=true` loads test source roots, `includeTests="lenient"` falls back to main sources with a warning when test imports don't resolve |
 | `list_loaded_projects` | list loaded projects |
 | `unload_java_project` | unload project |
-| `reload_java_project` | reload project (after external changes) |
+| `reload_java_project` | reload project (after external changes); `lenient=true` keeps the old model and refreshes only the text snapshot when the source no longer parses |
 | `project_metadata` | counters, build type, directory (no module list) |
 | `project_refresh_build` | re-resolve the build context (classpath) |
 | `check_project_dirty` | check whether the Spoon model is stale since the last edit |
@@ -67,7 +70,7 @@ of an AI agent working with the server:
 | `inspect_field` | field detail |
 | `get_file_content` | file content from the snapshot (without line numbers and fingerprint) |
 | `get_element_position` | exact position (file, line, column) of an element |
-| `search_source` | text search in the source (plain text, **not** a regex); `query` for one term or `queries` array for several literal terms at once (merged) |
+| `search_source` | text search in the source (plain text, **not** a regex); `query` for one term or `queries` array for several literal terms (merged); optional `pathGlob`, `wholeWord`, `caseSensitive`, `limit`/`offset` — paginated results carry `searchId` + a ready-to-use `next` hint for `search_next` |
 | `find_references` | all references to a symbol (class/method/field) |
 | `find_implementations` | implementations of an interface |
 | `get_type_hierarchy` | inheritance hierarchy of a class |
@@ -77,26 +80,29 @@ of an AI agent working with the server:
 All edit tools except `add_package` accept `dryRun` (optional, boolean): preview only,
 nothing is written. `transform_project` defaults to `dryRun=true` (bulk edits: review first).
 
-`edit_line` is the line-based text edit (`[EDIT]`); all other edit tools are OpenRewrite
-structure edits (`[REWRITE]`, lossless printing — no reformatting of untouched code).
+`edit_line` is the line-based text edit (`[EDIT]`); all other edit tools are jsonCasted
+Lite Parser structure edits (`[REWRITE]`, byte-exact splices — no reformatting of
+untouched code). Every edit is validated against a Spoon model of the result before
+writing (`EDIT_BREAKS_COMPILATION` otherwise; see README).
 
 | Tool | Description |
 |------|-------------|
-| `edit_line` | replace a single line (expects fingerprint); byte-exact except that line |
-| `rename_symbol` | rename class/method/field; optionally all callers |
-| `replace_method_body` | replace the method body |
-| `add_method` | add a method to a class |
-| `add_field` | add a field to a class |
-| `remove_member` | remove a method/field |
+| `edit_line` | replace a single line (fingerprint-checked, self-refreshing); byte-exact except that line |
+| `rename_symbol` | rename class/method/field; callers updated via typed Spoon references (overrides incl.), optional `updateCallers=false` |
+| `replace_method_body` | replace a method **or constructor** body (methodName = class name or `<init>`) |
+| `add_method` | add a method; `@Override` added automatically when overriding a supertype (`autoOverride=false` disables) |
+| `add_field` | add a field; `validate=false` skips the compile check for this edit (e.g. `final` before ctor assignment) |
+| `remove_member` | remove a method/field; `scope` auto-detected; `mode=hard` skips the compile check |
 | `add_annotation` | add an annotation |
 | `remove_annotation` | remove an annotation |
 | `edit_annotation` | change annotation attributes |
-| `rewrite_signature` | change a method signature (declaration only or incl. callers) |
+| `rewrite_signature` | change a method signature (declaration only or incl. callers as TODO markers); `allowBreakingChanges=true` skips the check |
 | `add_package` | create a package directory (optional package-info.java); **no** `dryRun` |
 | `add_class` | create a new class/interface/enum |
-| `move_class` | move a class to another package (imports updated) |
-| `list_recipes` | list all enabled OpenRewrite recipes (id, description, risk, allowedParameters); read-only |
-| `transform_project` | run one recipe project-wide (recipeId + parameters, or external recipeYaml/recipeFile); optional `pattern` (MethodMatcher syntax) hits N targets; optional `scopeFiles`; dryRun defaults to true |
+| `move_class` | move a class to another package (typed import updates) |
+| `list_recipes` | list the Lite recipe catalog (id, description, allowedParameters, optional `pattern`); read-only |
+| `transform_project` | run one Lite recipe project-wide (`recipeId` + parameters; optional `pattern` hits N targets; `scopeFiles`; external `recipeYaml`/`recipeFile` rejected); dryRun defaults to true |
+| `merge_generated` | three-way merge of generated artifacts into project files (sidecar `.gen/<file>.base`; `MERGE` default with per-file conflict report, `WHOLESALE` overwrites); transaction-aware, compile-checked |
 
 ## JSON editing (13 tools)
 
@@ -120,6 +126,16 @@ are reported as `JSON_PARSE_ERROR` with line/column; containment (allowed roots)
 | `json_validate` | validate against the model descriptor (core validators otherwise) |
 | `json_close` | close a session (unsaved changes are lost) |
 
+## Search sessions (3 tools)
+
+Pagination for `search_source`, `find_references`, `list_classes` (see `docs/KONZEPT-search-pagination.md`).
+
+| Tool | Description |
+|------|-------------|
+| `search_next` | next page of a search session (`searchId` + optional `limit`); `SEARCH_SESSION_STALE` when the project changed since creation |
+| `search_list` | active search sessions of a project |
+| `search_close` | discard a search session |
+
 ## Transactions (5 tools)
 
 | Tool | Description |
@@ -137,16 +153,18 @@ are reported as `JSON_PARSE_ERROR` with line/column; containment (allowed roots)
 | Category | Count |
 |----------|-------|
 | Project lifecycle | 10 |
-| SPOON analysis (read-only) | 10 |
-| REWRITE edits | 15 |
+| SPOON analysis (read-only, paginated) | 10 |
+| REWRITE edits (jsonCasted Lite Parser) | 15 |
+| Generator merge | 1 |
 | JSON editing | 13 |
+| Search sessions | 3 |
 | Transactions | 5 |
-| **Total** | **53** |
+| **Total** | **57** |
 
-Compared to 53 tools in `feature/rewrite`: removed were the
-plan-based apply path (4 tools + PlanStore/CommitService/RewriteTransactionManager/
-ValidationPipeline/TransactionJournal) and 14 redundant
-single-purpose read tools.
+Compared to 53 tools before the 2026-12-21 cutover: added `merge_generated` +
+`search_next`/`search_list`/`search_close`; removed were the plan-based apply path
+(4 tools + PlanStore/CommitService/RewriteTransactionManager/ValidationPipeline/
+TransactionJournal) and 14 redundant single-purpose read tools.
 
 ---
 

@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -31,14 +30,11 @@ import static de.jare.rewisp.api.EditSupport.ctx;
 /**
  * {@code add_method}: adds a method to a class or interface. Spoon is used only for
  * pre-edit analysis (erasure collision check, auto-import, unresolved-type detection); the change
- * happens exclusively via OpenRewrite.
+ * happens via REWRITE Lite (de.jare.javaparser.lite).
  *
  * @author Janusch Rentenatus
  */
 final class AddMethodOperations {
-
-    /** Recipe-ID in application.yaml. */
-    private static final String RECIPE_ID = "add-method";
 
     private AddMethodOperations() {
     }
@@ -66,8 +62,8 @@ final class AddMethodOperations {
                 ctx("className", String.valueOf(className), "methodName", String.valueOf(methodName)));
     }
 
-    static EditResult add(EditManager editManager, RewriteEngine engine, EditPipeline pipeline, ProjectEntry entry,
-            AddMethodRequest request) throws IOException {
+    static EditResult add(de.jare.rewisp.ProjectManager manager, EditManager editManager, RewriteEngine engine,
+            EditPipeline pipeline, ProjectEntry entry, AddMethodRequest request) throws IOException {
         String className = request.className();
         String methodName = request.methodName();
         String returnType = request.returnType();
@@ -78,9 +74,6 @@ final class AddMethodOperations {
         EditPipeline.requireEditable(entry);
 
         validateInputs(className, methodName, returnType, parameters, modifiers, body);
-
-        EditSupport.requireEngine(engine, "add_method",
-                ctx("tool", "add_method", "className", className, "methodName", methodName));
 
         // ========== PHASE 1: SPOON PRE-ANALYSIS (read-only) ==========
         CtType<?> targetType = EditSupport.requireType(entry, className);
@@ -138,26 +131,31 @@ final class AddMethodOperations {
                             "suggestion", "Use fully qualified names (e.g. java.awt.Color) or load the dependency."));
         }
 
-        // ========== PHASE 2/3: OPENREWRITE EDIT + APPLY ==========
-        // N72: target relativization happens in EditSupport.singleTargetEdit
-
-        Map<String, String> params = new HashMap<>();
-        params.put("className", className);
-        params.put("methodName", methodName);
-        params.put("returnType", returnType);
-        params.put("parameters", parameters != null ? parameters : "");
-        params.put("modifiers", modifiers != null ? modifiers : "");
-        params.put("body", body != null ? body : "");
-        params.put("imports", String.join(",", importResult.importsToAdd()));
-
-        RewriteEdit edit = EditSupport.singleTargetEdit(RECIPE_ID, params, entry, targetFile, false, false,
-                ctx("className", className, "methodName", methodName),
-                "OpenRewrite produced no changes for method " + methodName + " on " + className + ".",
-                "The target class may not be found by the recipe. Verify className matches the source file.",
-                "add_method: " + className + "." + methodName
-                        + "(" + (parameters == null ? "" : parameters) + ") [OpenRewrite]");
-        return EditSupport.apply(pipeline, editManager, engine, entry, edit, request.dryRun(),
-                EditSupport.DEFAULT_COMPILE_HINT, importResult.importsToAdd());
+        // ========== PHASE 2/3: REWRITE-LITE EDIT + APPLY (OpenRewrite in der Edit-Schicht abgelöst) ==========
+        // N119: @Override automatisch, wenn die Signatur eine Supertyp-Methode ueberschreibt
+        List<String> annotations = List.of();
+        if (request.autoOverride() && !ctorName(targetType, methodName)
+                && supertypeDeclares(targetType, methodName, paramTypes, new java.util.HashSet<>())) {
+            annotations = List.of("@Override");
+        }
+        String newContent = de.jare.rewisp.lite.LiteEditSupport.addMethod(EditSupport.readCurrent(editManager, targetFile),
+                className, methodName, returnType, parameters, modifiers, body, importResult.importsToAdd(),
+                annotations);
+        var rewritten = new de.jare.rewisp.rewrite.RewrittenFile(newContent,
+                new de.jare.rewisp.snapshot.ContentHasher().sha256(newContent), "MODIFY");
+        var preview = new de.jare.rewisp.rewrite.RewriteResult(Map.of(targetFile, rewritten),
+                java.util.Set.of(), java.util.Set.of(), java.util.List.of());
+        EditSupport.requireCompiles(pipeline, entry, preview, Map.of(), EditSupport.DEFAULT_COMPILE_HINT);
+        if (request.dryRun()) {
+            return new EditResult(entry.name(), preview, null, true,
+                    entry.modulesDetected(), entry.modulesLoaded(), importResult.importsToAdd());
+        }
+        ProjectEntry updated = editManager.writeFile(entry, targetFile, newContent, null);
+        manager.updateEntry(updated);
+        editManager.logEdit("add_method (lite): " + className + "." + methodName
+                + "(" + (parameters == null ? "" : parameters) + ")");
+        return new EditResult(updated.name(), preview, null, false,
+                updated.modulesDetected(), updated.modulesLoaded(), importResult.importsToAdd());
     }
 
     // ========== Hilfsmethoden ==========
@@ -166,6 +164,39 @@ final class AddMethodOperations {
      * Extracts the erasure-reduced simple type name from a
      * parameter fragment like "int count" or "Map&lt;K, V&gt; map".
      */
+    /** True when {@code methodName} addresses the constructor of {@code type}. */
+    private static boolean ctorName(CtType<?> type, String methodName) {
+        return methodName.equals(type.getSimpleName()) || "<init>".equals(methodName);
+    }
+
+    /**
+     * N119: true when any supertype (class or interface) declares a method with the same name and
+     * erased parameter types — then the new method overrides it and gets {@code @Override}.
+     */
+    private static boolean supertypeDeclares(CtType<?> type, String methodName, List<String> paramTypes,
+            java.util.Set<String> seen) {
+        if (type == null || type.getQualifiedName() == null || !seen.add(type.getQualifiedName())) return false;
+        for (var m : type.getMethods()) {
+            if (!m.getSimpleName().equals(methodName)) continue;
+            if (m.getParameters().size() != paramTypes.size()) continue;
+            boolean match = true;
+            for (int i = 0; i < paramTypes.size(); i++) {
+                String actual = m.getParameters().get(i).getType() != null
+                        ? m.getParameters().get(i).getType().getSimpleName() : "";
+                if (!actual.equals(paramTypes.get(i))) { match = false; break; }
+            }
+            if (match) return true;
+        }
+        var sup = type.getSuperclass();
+        if (sup != null && sup.getTypeDeclaration() != null
+                && supertypeDeclares(sup.getTypeDeclaration(), methodName, paramTypes, seen)) return true;
+        for (var si : type.getSuperInterfaces()) {
+            CtType<?> decl = si.getTypeDeclaration();
+            if (decl != null && supertypeDeclares(decl, methodName, paramTypes, seen)) return true;
+        }
+        return false;
+    }
+
     private static String erasedParamSimpleName(String param) {
         String t = param.trim();
         if (t.isEmpty()) return t;

@@ -35,6 +35,20 @@ Detail report: [`review/DR-deep-review-2026-11-30.md`](review/DR-deep-review-202
 
 ---
 
+## Resolved from live session 2026-12-17 (all fixed 2026-12-21, archived in CHANGELOG.md)
+
+| No. | Finding | Fix |
+|-----|---------|-----|
+| N115 | `reload_java_project` fails hard on uncompilable source; `edit_line` stale after own write | `098f183` (edit_line self-refresh via fingerprint stale check) + `1ffa6a7` (`reload_java_project lenient=true`: old model kept, text snapshot + fingerprints refreshed) |
+| N116 | `replace_method_body` cannot target constructors | `fa3cfda` (methodName = class name or `<init>`) |
+| N117 | `add_field` with `final` rejected until ctor initializes; no per-edit escape | `1f895b4` (`validate=false` per edit + ctor hint in the rejection) |
+| N118 | `load_java_project(includeTests:true)` hard PARSE_ERROR on unresolvable test imports | `1a11f94` (`includeTests:"lenient"` — retry without test sources + warning) |
+| N119 | `add_method` never adds `@Override` automatically | `6664c76` (Spoon supertype check, `autoOverride` default true) |
+
+The four 2026-12-10 findings (edit_line snapshot keys / stale guard, remove_member scope, includeTests) were fixed 2026-12-10 (`14b7ccd`, `dd2c49d`, `e060e43`, `8cbd6d6`) and archived in CHANGELOG.md; their write-ups in `bugs/` were removed 2026-12-21.
+
+---
+
 ## Open non-bug topics (for completeness)
 
 - **Performance:** Edits feel subjectively slow. Cause still to be measured —
@@ -43,3 +57,22 @@ Detail report: [`review/DR-deep-review-2026-11-30.md`](review/DR-deep-review-202
 - **Harness note (not a server bug):** The Vibe MCP harness shows the agent
   only `mcp_tool_error` without a body on tool errors — `traceId`/`logHint`
   are only accessible there via the log. Consider passing the body through.
+
+---
+
+## Open from bug handover (jc docs/bugs -> docs/bugs, via sync-to-rewisp.sh)
+
+Hinweis: `bugs/2026-12-10-edit-line-snapshot-lookup-absolute-vs-relative-keys.md` ist bereits als N97–N101 (DR:L-20…L-24) getrackt; `2026-12-10-edit-line-stale-line-numbers.md` siehe N121 (verwandt mit N115).
+
+| No. | Finding | Reference | Plan |
+|-----|---------|-----------|------|
+| N121 | Bug: `edit_line` zeilennummernbasiert ohne Stale-Schutz nach externen Änderungen (Schwere: mittel (Edit landet an falscher Zeile, Quelle wird korrupt)) | bugs/2026-12-10-edit-line-stale-line-numbers.md | — |
+| N122 | Unannehmlichkeit: `remove_member` defaultet `scope` auf "method" (Schwere: niedrig (UX)) | bugs/2026-12-10-remove-member-scope-defaults-to-method.md | — |
+| N123 | Bug: Testklassen werden nicht geladen — Edit-Tools nur für Haupt-Quellen (Schwere: mittel (Edit-Features für Tests unbenutzbar)) | bugs/2026-12-10-test-classes-not-loaded.md | — |
+| N124 | `load_java_project` hartes PARSE_ERROR bei kaputter Haupt-Quelle — Projekt nicht ladbar/reparierbar | bugs/2026-12-22-load-java-project-hard-parse-error-on-broken-main-source.md | **behoben 2026-12-22** (`0616085`) — `lenient=true`, siehe CHANGELOG |
+| N125 | Paralleles Dispatching (Load-Race) + verworfene Antworten bei stdin-Close | bugs/2026-12-22-parallel-dispatch-and-lost-responses-on-stdin-close.md | **behoben 2026-12-22** (`0616085`) — serieller Tool-Executor + Grace-Shutdown, siehe CHANGELOG |
+| N126 | User-facing Strings noch „REWRITE Lite“/„OpenRewrite“ statt „jsonCasted Lite Parser“ | bugs/2026-12-22-user-facing-strings-still-say-REWRITE-Lite.md | **behoben 2026-12-22** (`0616085`), siehe CHANGELOG |
+| N127 | POSIX-Pfad `/tmp/...` wird auf Windows zu `C:\tmp\...` (FILE_NOT_FOUND) | bugs/2026-12-22-posix-path-mangled-to-drive-root.md | **behoben 2026-12-22** |
+| N128 | `edit_line` ohne Guard — kaputte Zeile wird kommentarlos geschrieben | bugs/2026-12-22-edit-line-no-guard-can-write-broken-source.md | **behoben 2026-12-22** |
+| N129 | Kein `status`-Tool — Version nur via initialize serverInfo | bugs/2026-12-22-no-status-tool.md | **behoben 2026-12-22** |
+| N130 | Eine malformed JSON-Zeile auf stdin killt den SDK-Reader-Thread — Server hängt danach, EOF wird nicht signalisiert | bugs/2026-12-22-malformed-json-line-kills-stdio-reader.md | **behoben 2026-12-22** |

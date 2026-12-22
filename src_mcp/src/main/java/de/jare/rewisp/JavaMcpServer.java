@@ -95,25 +95,28 @@ public class JavaMcpServer {
 
     /**
      * Server instructions sent to the agent at initialize. Central clarification: edits are applied
-     * exclusively via OpenRewrite with lossless printing (unchanged code keeps its exact bytes —
-     * files are never re-formatted); Spoon is used read-only for analysis only. For bulk mechanical
-     * refactorings use transform_project (one recipe, N targets via 'pattern', dryRun by default).
+     * exclusively via REWRITE Lite (de.jare.javaparser.lite) with byte-exact splices where possible
+     * (unchanged code keeps its exact bytes — files are never re-formatted wholesale); Spoon is used
+     * read-only for analysis only. For bulk mechanical refactorings use transform_project (one recipe,
+     * N targets via 'pattern', dryRun by default).
      */
     static final String SERVER_INSTRUCTIONS =
-            "rewisp edits Java code exclusively via OpenRewrite with lossless printing: unchanged code "
-            + "keeps its exact formatting — files are never re-formatted wholesale. Spoon is used "
-            + "read-only for analysis (inspect_*, search_source, find_*), never for writing. "
+            "rewisp edits Java code exclusively via the jsonCasted Lite Parser (de.jare.javaparser.lite) with byte-exact splices where possible: "
+            + "unchanged code keeps its exact formatting — files are never re-formatted wholesale. Spoon is "
+            + "used read-only for analysis (inspect_*, search_source, find_*), never for writing. "
             + "edit_line is a line-based text edit (byte-exact except the edited line). "
-            + "Single structural edits: the REWRITE tools (add_method, replace_method_body, rename_symbol, ...). "
+            + "Single structural edits: the edit tools (add_method, replace_method_body, rename_symbol, ...). "
             + "Bulk mechanical refactorings across many methods/classes: transform_project with a recipe "
-            + "(see list_recipes) or an external declarative rewrite.yml, optionally with a 'pattern' "
-            + "(OpenRewrite MethodMatcher syntax) so one recipe hits N targets — dryRun defaults to true.";
+            + "(see list_recipes), optionally with a 'pattern' (MethodMatcher-like signature syntax) so one "
+            + "recipe hits N targets — dryRun defaults to true. "
+            + "Generated code (model-first generation) is merged with merge_generated: three-way structured "
+            + "merge against the sidecar .gen/<file>.base — user edits win, conflicts are reported per file.";
 
     private final ProjectManager projectManager = new ProjectManager();
     private final de.jare.rewisp.edit.EditManager editManager = new de.jare.rewisp.edit.EditManager();
     
-    private final de.jare.rewisp.rewrite.RecipeRegistry recipeRegistry = new de.jare.rewisp.rewrite.YamlRecipeRegistry();
-    private final de.jare.rewisp.rewrite.RewriteEngine rewriteEngine = new de.jare.rewisp.rewrite.OpenRewriteEngineImpl(recipeRegistry);
+    // REWRITE Lite: kein OpenRewrite-Engine mehr — Edit-Schicht laeuft auf de.jare.javaparser.lite
+    private final de.jare.rewisp.rewrite.RewriteEngine rewriteEngine = null;
 
     /** JSON edit server (jsonCasted_edit, MCP-free backend) — sessions + containment + limits. */
     private final de.jare.jsoncasted.server.JsonEditServer jsonEditServer;
@@ -126,11 +129,8 @@ public class JavaMcpServer {
     {
         projectManager.setEditManager(editManager);
 
-        // Lade Recipes aus Classpath
-        recipeRegistry.loadFromClasspath(JavaMcpServer.class.getClassLoader());
-
-        // OpenRewrite/Spoon im Hintergrund vorwaermen: der erste Edit soll keine Anlaufzeit mehr tragen
-        Warmup.start(rewriteEngine);
+        // Lite-Parser/Spoon im Hintergrund vorwaermen: der erste Edit soll keine Anlaufzeit mehr tragen
+        Warmup.start();
 
         // Phase 8: Hardening und Observability initialisieren
         // WorkspaceRegistry mit erlaubten Roots aus Konfiguration
@@ -296,6 +296,7 @@ public class JavaMcpServer {
                 new LoadJavaProjectTool(projectManager).build(),
                 new ListLoadedProjectsTool(projectManager).build(),
                 new de.jare.rewisp.tools.project.UsageStatsTool(projectManager).build(),
+                new de.jare.rewisp.tools.project.StatusTool(projectManager).build(),
                 new UnloadJavaProjectTool(projectManager).build(),
                 new ReloadJavaProjectTool(projectManager).build(),
                 new ProjectMetadataTool(projectManager).build(),
@@ -312,6 +313,10 @@ public class JavaMcpServer {
                 new GetElementPositionTool(projectManager).build(),
                 new SearchSourceTool(projectManager).build(),
                 new FindReferencesTool(projectManager).build(),
+                // --- Search-Sessions / Pagination (search_next, search_list, search_close) ---
+                new de.jare.rewisp.tools.search.SearchNextTool(projectManager).build(),
+                new de.jare.rewisp.tools.search.SearchListTool(projectManager).build(),
+                new de.jare.rewisp.tools.search.SearchCloseTool(projectManager).build(),
                 new FindImplementationsTool(projectManager).build(),
                 new GetTypeHierarchyTool(projectManager).build(),
                 // --- REWRITE-Edits (alle über OpenRewrite + EditManager) ---
@@ -331,6 +336,8 @@ public class JavaMcpServer {
                 // --- REWRITE-Transformationen (projekt-weit) ---
                 new ListRecipesTool(projectManager, rewriteEngine).build(),
                 new TransformProjectTool(projectManager, editManager, rewriteEngine).build(),
+                // --- Generator-Merges (REWRITE Lite three-way merge, TX-anbindung) ---
+                new de.jare.rewisp.tools.gen.MergeGeneratedTool(projectManager, editManager).build(),
                 // --- JSON editing (jsonCasted_edit edit server) ---
                 new JsonTools.Load(projectManager, jsonEditServer).build(),
                 new JsonTools.Sessions(projectManager, jsonEditServer).build(),
@@ -355,10 +362,45 @@ public class JavaMcpServer {
 
         // stdin-EOF (Client trennt) beendet den Server: der Transport meldet das nicht selbst nach aussen
         CountDownLatch latch = new CountDownLatch(1);
-        System.setIn(new de.jare.rewisp.util.EofSignalingInputStream(System.in, latch::countDown));
+        // N130: JsonLineGuard beantwortet malformed Frames mit -32700 und haelt den Reader-Loop am
+        // Leben (sonst starb der SDK-Reader-Thread und der Server hing ewig, EOF wurde nicht signalisiert)
+        System.setIn(new de.jare.rewisp.util.EofSignalingInputStream(
+                new de.jare.rewisp.util.JsonLineGuardInputStream(System.in), latch::countDown));
+        // N130-Backstop: stirbt doch ein SDK-Reader-Thread an einer Exception, nicht ewig haengen,
+        // sondern das EOF-Latch ausloesen -> Grace-Shutdown wie bei stdin-close
+        Thread.setDefaultUncaughtExceptionHandler((thread, ex) -> {
+            log.error("Uncaught exception in thread {} — triggering graceful shutdown (N130 backstop)",
+                    thread.getName(), ex);
+            latch.countDown();
+        });
 
         McpJsonMapper jsonMapper = new JacksonMcpJsonMapperSupplier().get();
         StdioServerTransportProvider transportProvider = new StdioServerTransportProvider(jsonMapper);
+
+        // N125: Tool-Calls strikt in Eingabereihenfolge ausfuehren (ein Thread), damit z.B. ein
+        // load_java_project garantiert vor nachfolgenden Edit-Calls abgeschlossen ist — paralleles
+        // Dispatching liess Edits sonst vor dem Load durchlaufen ("no project found").
+        java.util.concurrent.ExecutorService toolExecutor = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "rewisp-tool-serial");
+            t.setDaemon(true);
+            return t;
+        });
+        List<McpServerFeatures.SyncToolSpecification> serializedSpecs = toolSpecs.stream()
+                .map(spec -> new McpServerFeatures.SyncToolSpecification(spec.tool(),
+                        (exchange, request) -> {
+                            try {
+                                return toolExecutor.submit(() -> spec.callHandler().apply(exchange, request)).get();
+                            } catch (java.util.concurrent.ExecutionException e) {
+                                Throwable c = e.getCause();
+                                if (c instanceof RuntimeException re) throw re;
+                                if (c instanceof Error err) throw err;
+                                throw new RuntimeException(c);
+                            } catch (InterruptedException ie) {
+                                Thread.currentThread().interrupt();
+                                throw new RuntimeException(ie);
+                            }
+                        }))
+                .toList();
 
         var server = McpServer.sync(transportProvider)
                 .serverInfo("rewisp", serverVersion)
@@ -366,16 +408,16 @@ public class JavaMcpServer {
                 .capabilities(McpSchema.ServerCapabilities.builder()
                         .tools(true)
                         .build())
-                .tools(toolSpecs)
+                .tools(serializedSpecs)
                 .build();
 
         log.info("MCP server started (rewisp v{}).", serverVersion);
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            // N125: closeGracefully() wird bereits im Hauptthread (mit Timeout) ausgefuehrt —
+            // ein zweiter Aufruf im Hook kann blockieren und den JVM-Exit verzoegern/vehindern
             log.info("Shutting down rewisp...");
-            server.closeGracefully();
             latch.countDown();
-            log.info("rewisp shutdown complete");
         }));
 
         try {
@@ -384,8 +426,27 @@ public class JavaMcpServer {
             log.warn("Main thread interrupted", e);
             Thread.currentThread().interrupt();
         }
-        // Erreicht, wenn stdin geschlossen wurde: Shutdown-Hook (closeGracefully) laeuft beim Beenden
+        // N125: stdin-EOF -> Grace-Shutdown statt sofortigem Exit: erst alle bereits dispatchten
+        // Tool-Calls zu Ende fuehren (Responses flushen), dann closeGracefully — sonst gingen
+        // Antworten verloren, waehrend die Datei-Writes trotzdem passierten.
+        log.info("stdin closed - draining in-flight tool calls (max 60s) ...");
+        toolExecutor.shutdown();
+        try {
+            boolean drained = toolExecutor.awaitTermination(60, java.util.concurrent.TimeUnit.SECONDS);
+            log.info("stdin closed - tool calls drained (drained={}).", drained);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.info("stdin closed - interrupted while draining.");
+        }
+        Thread closer = new Thread(() -> server.closeGracefully(), "rewisp-close");
+        closer.setDaemon(true);
+        closer.start();
+        try {
+            closer.join(15000);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
         log.info("stdin closed - exiting.");
-        System.exit(0);
+        Runtime.getRuntime().halt(0); // halt statt exit: Shutdown-Hook darf den Exit nicht blockieren (N125)
     }
 }

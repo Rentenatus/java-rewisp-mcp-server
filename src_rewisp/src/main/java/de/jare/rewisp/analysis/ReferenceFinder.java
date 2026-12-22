@@ -52,10 +52,11 @@ public final class ReferenceFinder {
      * @param kind        kind
      * @param file        path relative to the project (otherwise absolute), {@code null} without position
      * @param line        1-based line, 0 without position
+     * @param column      1-based column of the element start, 0 without position
      * @param owner       enclosing element, e.g. {@code Foo.bar(int)}
      * @param description what happens, e.g. {@code calls baz(java.lang.String)}
      */
-    public record Reference(Kind kind, String file, int line, String owner, String description) {
+    public record Reference(Kind kind, String file, int line, int column, String owner, String description) {
         /** {@code file:line} resp. {@code ?} without position. */
         public String location() {
             return file == null ? "?" : file + ":" + line;
@@ -157,8 +158,15 @@ public final class ReferenceFinder {
 
     private static boolean matchesMethod(CtExecutableReference<?> exec, String targetName, String name,
                                          List<String> parameterTypes) {
-        return declaredIn(exec, targetName) && (name == null || exec.getSimpleName().equals(name))
-                && paramsMatch(exec, parameterTypes);
+        if (!(name == null || exec.getSimpleName().equals(name))) return false;
+        if (declaredIn(exec, targetName)) return paramsMatch(exec, parameterTypes);
+        // Aufruf auf ein Subtyp-Objekt: Spoon attributiert an die Override-Deklaration —
+        // zaehlen, wenn die deklarierte Methode die Zielmethode ueberschreibt
+        if (!paramsMatch(exec, parameterTypes)) return false;
+        if (exec.getExecutableDeclaration() instanceof CtMethod<?> m) {
+            return overridesTarget(m, targetName);
+        }
+        return false;
     }
 
     private static boolean declaredIn(CtExecutableReference<?> exec, String targetName) {
@@ -169,6 +177,15 @@ public final class ReferenceFinder {
     private static boolean isPartOfMemberReference(CtTypeReference<?> tr) {
         try {
             CtElement parent = tr.getParent();
+            // new Target(...) enthaelt den Klassennamen im Quelltext — zaehlen (move_class/rename class)
+            if (parent instanceof CtConstructorCall<?> cc && cc.getType() == tr) {
+                return false;
+            }
+            if (parent instanceof CtExecutableReference<?> er && er.isConstructor()
+                    && er.getDeclaringType() != null
+                    && er.getDeclaringType().getQualifiedName().equals(tr.getQualifiedName())) {
+                return false;
+            }
             return parent instanceof CtExecutableReference || parent instanceof CtFieldReference
                     || parent instanceof CtConstructorCall;
         } catch (RuntimeException e) {
@@ -227,17 +244,19 @@ public final class ReferenceFinder {
     private static Reference ref(Kind kind, CtElement element, Path root, String description) {
         String file = null;
         int line = 0;
+        int column = 0;
         try {
             var pos = element.getPosition();
             if (pos != null && pos.isValidPosition() && pos.getFile() != null) {
                 Path p = PathUtils.canonical(pos.getFile().toPath());
                 file = (root != null && p.startsWith(root) ? root.relativize(p) : p).toString().replace('\\', '/');
                 line = pos.getLine();
+                column = pos.getColumn();
             }
         } catch (RuntimeException e) {
             // Position nicht bestimmbar: Fundstelle ohne Datei/Zeile
         }
-        return new Reference(kind, file, line, ownerOf(element), description);
+        return new Reference(kind, file, line, column, ownerOf(element), description);
     }
 
     /** Description of the enclosing member, e.g. {@code Foo.bar(int)}. */
@@ -273,5 +292,36 @@ public final class ReferenceFinder {
         Set<String> files = new LinkedHashSet<>();
         for (Reference r : refs) if (r.file() != null) files.add(r.file());
         return files;
+    }
+
+    /**
+     * Finds declarations that override the given method of the target type (subclass overrides and
+     * interface implementations), so a rename can update those declarations as well.
+     */
+    public static List<Reference> findOverrides(CtModel model, CtType<?> target, String methodName,
+                                                Path projectRoot) {
+        String targetName = target.getQualifiedName();
+        Path root = projectRoot == null ? null : PathUtils.canonical(projectRoot);
+        List<Reference> out = new ArrayList<>();
+        Map<CtElement, Boolean> seen = new IdentityHashMap<>();
+        for (CtType<?> top : model.getAllTypes()) {
+            if (top.getQualifiedName().equals(targetName)) continue;
+            for (CtMethod<?> m : top.getMethods()) {
+                if (!m.getSimpleName().equals(methodName)) continue;
+                if (overridesTarget(m, targetName) && seen.put(m, true) == null) {
+                    out.add(ref(Kind.METHOD_CALL, m, root, "overrides " + targetName + "." + m.getSignature()));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Checks whether {@code m} overrides a method declared in {@code targetName} (via top definitions). */
+    private static boolean overridesTarget(CtMethod<?> m, String targetName) {
+        for (CtMethod<?> top : m.getTopDefinitions()) {
+            CtType<?> decl = top.getDeclaringType();
+            if (decl != null && targetName.equals(decl.getQualifiedName())) return true;
+        }
+        return false;
     }
 }

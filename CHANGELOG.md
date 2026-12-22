@@ -12,6 +12,51 @@ Conventions:
 
 ## Unreleased
 
+### 2026-12-22 — N127–N130 behoben (jeweils eigener Commit auf feature/rewisp-lite)
+
+- **N127 POSIX-Pfade:** `ProjectLoader.resolveSource` löst auf Windows jetzt `/tmp/...` → `%TEMP%`/`%TMP%`
+  und `~/...` → `user.home` auf, wenn der as-is-Pfad nicht existiert (Fehlermeldung nennt Quelle + aufgelösten Pfad).
+  Tests: `ProjectLoaderPathTest` (5/5). Commit `62e2e58`.
+- **N128 edit_line-Guard:** neues `validate` (default true) — ein edit_line, der die .java-Datei syntaktisch
+  kaputt macht, wird abgelehnt (Lite-Parse des Ergebnisses, erste Fehlermeldung in der Antwort, nichts
+  geschrieben); `validate=false` schreibt trotzdem. 3 neue Tests in `EditLineToolTest` (18/18 grün). Commit `207cdcf`.
+- **N129 status-Tool:** neu — Version, Uptime, geladene Projekte, aktive Search-Sessions
+  (`SearchSessions.listAll()`), aggregierte Usage-Stats. `StatusToolTest` 2/2. Commit `6c85bb4`.
+- **N130 malformed JSON auf stdin:** `JsonLineGuardInputStream` validiert zeilenweise; kaputte Frames werden
+  mit JSON-RPC `-32700` beantwortet und übersprungen (Reader-Loop überlebt), gültige byte-exact durchgereicht.
+  Backstop: DefaultUncaughtExceptionHandler löst das EOF-Latch aus → Grace-Shutdown statt Hänger.
+  `JsonLineGuardInputStreamTest` 2/2; SourceHygieneTest-Allowlist für die eine bewusste stdout-Klasse.
+  Live verifiziert: init + malformed line + status + tools/list → `-32700` + alle Antworten + exit 0. Commit folgt.
+- Alle 7 Bug-Files in docs/bugs/ (N124–N130) auf „behoben“ gesetzt.
+
+### 2026-12-22 — Sandbox-Test des MCP (alle 15 Edit-Tools live gegen rewisp-standalone.jar): N124–N126 behoben (Commit 0616085)
+
+- **N124 load_java_project lenient (kaputte Haupt-Quellen):** neues `lenient=true` am Load — bei PARSE_ERROR wird der Load mit den fehlerhaften Dateien wiederholt; diese fliegen aus dem Spoon-Modell (per Datei als Input, noclasspath), bleiben aber im Text-Snapshot (reparierbar via edit_line & Co.). Warning im JSON-Output listet die ausgeschlossenen Dateien (`ProjectManager.lenientLoadWarning`), Pfadvergleich root-unempfindlich (Short-/Long-Path, C:/D:). Test: `LoadLenientBrokenSourceTest` (strict → PARSE_ERROR, lenient → p.A im Modell, p.B nicht, Warning gesetzt, nach remove weg). Verifiziert live über MCP: strict load → PARSE_ERROR, `lenient:true` → ok mit warning, search_source sieht kaputte Datei, inspect_class p.B → TYPE_NOT_FOUND.
+- **N125 paralleles Dispatching + verlorene Antworten bei stdin-Close:** Tool-Calls laufen jetzt strikt seriell auf einem eigenen Thread (`rewisp-tool-serial`) in Eingabereihenfolge — load_java_project ist garantiert vor nachfolgenden Edits fertig (Fire-and-Forget-Batch aus 22 Requests liefert jetzt alle 21 Antworten, vorher "no project found"-Race). Shutdown: stdin-EOF → Drain des Tool-Executors (max 60s) → closeGracefully mit Timeout → `halt(0)` (Shutdown-Hook blockiert nicht mehr). Verifiziert live: kompletter Batch feuert auf einmal → alle Antworten da, sauberer Exit.
+- **N126 user-facing Strings:** initialize-Instructions, alle Tool-Descriptions (`[REWRITE]`/`[REWRITE-Lite]`-Prefixes, "via OpenRewrite"-Texte) und der list_recipes-Header sagen jetzt „jsonCasted Lite Parser“ statt „REWRITE Lite“/„OpenRewrite“ (md-Rename war previously nur in den Doku-Dateien). Test-Assertions angepasst (`contains("jsonCasted Lite Parser")`).
+- **Neu gemeldet (offen):** N127 POSIX-Pfad → `C:\tmp\...` (bekannt), N128 edit_line ohne Guard kann Quelle korruptieren, N129 kein `status`-Tool, N130 eine malformed JSON-Zeile auf stdin killt den SDK-Reader-Thread (Server hängt danach, EOF wird nicht signalisiert) — siehe docs/bugs/.
+- **Re-Verifikation 2026-12-22 (laufende Jar 14:59, Sandbox /tmp/rewisp-sandbox):** N124 komplett durchgespielt (strict PARSE_ERROR → lenient ok+warning → search_source sieht kaputte Datei → edit_line-Reparatur → reload ok → inspect_class p.B ok); N125 fire-and-forget mit 28 Requests → alle 28 Antworten, korrekte Reihenfolge, exit 0; N126-Strings in instructions + list_recipes bestätigt; alle 15 Edit-Tools + TX (begin/diff/commit/rollback) + merge_generated (CREATE + WHOLESALE) gegen Disk verifiziert, Ergebnis kompiliert mit javac; get_transaction_diff = 2-Wege-Unified-Diff; search-Pagination inkl. next-Hinweis; safe-mode remove_member verweigert bei Referenzen (REFERENCES_EXIST), hard mode warnt (Dangling reference); edit_line mit ungültiger Zeilennummer → sauberer DOMAIN_ERROR; search_next mit bogus id → SEARCH_SESSION_NOT_FOUND. Keine weiteren offenen Findings außer N127–N130.
+
+### 2026-12-21 — 9 Bugs aus docs/bugs/ behoben (N115–N119 + 4 Archiv-Nachzügler), docs/bugs/ geleert
+
+- **N115 edit_line self-refresh (`098f183`):** Stale-Check vergleicht konservativ den Fingerprint gegen die Platte (eigene Writes aktualisieren ihn in `EditManager.writeFile`) — sequentielle `edit_line`-Edits am selben File brauchen kein manuelles Reload mehr; externe Änderungen bleiben fail-closed. Neuer `FingerprintValidator.matchesDisk`; Content-Read über `effectiveSnapshot`. Test: `EditLineToolTest.twoSequentialEditsWithoutReload_work` (15/15 grün).
+- **N115 reload lenient (`1ffa6a7`):** `reload_java_project(lenient=true)` — bei PARSE_ERROR bleibt das alte Spoon-Modell, Text-Snapshot + Fingerprints werden von der Platte refresht, Warnung in der Ausgabe; danach kann `edit_line` den kaputten Zwischenzustand reparieren. `ProjectEntry.withFingerprints`, `ProjectOperations.ReloadOutcome`, `ReloadResult.warnings`. Test: `ReloadLenientTest`.
+- **N116 replace_method_body für Konstruktoren (`fa3cfda`):** methodName = Klassenname oder `<init>`; Spoon-Kandidaten via `TypeFilter(CtConstructor)`, `paramsMatch`/`listAvailableSignatures` auf `CtExecutable`; Lite-Seite matcht `isConstructor()`. Tests: `replaceBodyOfConstructorByClassName/ByInitName` (17/17 grün).
+- **N117 add_field final (`1f895b4`):** neues `validate=false` pro Edit (überspringt den D2-Compile-Check für diesen einen Edit); Ablehnung bei `final` ohne Initializer enthält jetzt einen Ctor-Hinweis (`replace_method_body` mit methodName = Klassenname). Test: `finalFieldWithoutInitializer_rejectedWithCtorHint_unlessValidateFalse` (10/10 grün).
+- **N118 includeTests lenient (`1a11f94`):** `load_java_project(includeTests:"lenient")` — Load mit Test-Quellen schlägt fehl (z.B. unaufloesbarer Test-Import) → automatischer Retry ohne Test-Quellen + `warning` im JSON-Output (`ProjectManager.lenientTestWarning`). Test: `LoadIncludeTestsLenientTest`.
+- **N119 add_method @Override (`6664c76`):** Spoon-Supertyp-Walk (Name + Erasure) → `@Override` automatisch, abschaltbar via `autoOverride=false`. Tests: `addMethodOverridingSupertypeGetsOverrideAnnotation`, `addMethodWithoutSupertypeMatchGetsNoOverride` (13/13 grün).
+- **Archiv:** die 4 Findings vom 2026-12-10 (Fixes `14b7ccd`, `dd2c49d`, `e060e43`, `8cbd6d6`) waren bereits gefixt, ihre Write-ups in `docs/bugs/` wurden jetzt entfernt; alle 9 Write-ups sind damit aus `docs/bugs/` verschwunden (Regel: Ordner bleibt leer, Archiv hier).
+
+### 2026-12-10 — 4 Findings aus docs/bugs/ behoben
+
+- **edit_line Snapshot-Lookup bei absoluten Pfaden (DR:L-20…L-24):** Snapshot-Keys sind projekt-root-relativ; `EditManager.snapshotKey()` kanonisiert jetzt beide Seiten (inkl. 8.3-Kurzpfaden) und `snapshotEntry()`/`fileExistsInSnapshot()`/`getFileContentFromSnapshot()` haben root-bewusste Overloads — absolute und relative Pfade matchen gleichermaßen. Fix `14b7ccd`.
+- **edit_line ohne Stale-Schutz (fail-closed):** Platte != Snapshot → `DOMAIN_ERROR` mit `currentFingerprint` + Refresh-Hinweis; mit passendem `expectedFingerprint` wird frisch von Platte gelesen. Encoding-sicher via `LineEndings.readNormalized` (`dd2c49d`). Fix `14b7ccd`.
+- **remove_member scope defaultete auf "method":** `scope=null` wird jetzt aus dem Spoon-Modell auto-erkannt (Feld ohne gleichnamige Methode → `field`); `MEMBER_NOT_FOUND` nennt die vorhandene andere Member-Art (`use scope=...`). Fix `e060e43`.
+- **Testklassen nicht geladen:** `load_java_project(includeTests: true)` (default false, reload-stabil) lädt Test-Source-Roots: Maven `<testSourceDirectory>`/add-test-source, wjj-Sibling `test/`, Gradle `src/test/java`, RAW `test`/`src_test`. Fix `8cbd6d6`.
+
+Tests: EditLineToolTest 13/13, Latin1EditTest 3/3, RemoveMemberToolTest 17/17, MavenSourceDirsTest 7/7, DefaultRewispDriverTest 31/31; Full-Build 410 grün.
+
+
 ### 2026-12-06 — ReplaceMethodBodyRecipe: Wildcard-Pattern traf falsche Klassen (HIGH)
 
 - **className schränkt `pattern` ein:** Im Pattern-Modus wurde `className` komplett ignoriert — ein Wildcard-Pattern wie `*#getModelCheckBox(..)` traf gleichnamige Member in ALLEN Klassen (u. a. package-private Getter in `JackEditTreeContainer` statt nur in `JackEditTree`). `ReplaceMethodBodyRecipe` und `RemoveMemberRecipe` verlangen jetzt bei gesetztem `className` zusätzlich den Klassen-Match (inkl. anonymer Klassen via `Outer$N`). Fix `537df60`.
@@ -427,3 +472,10 @@ left empty — new reports go there again, resolved ones are archived here.
 ## Archive — resolved live bugs 2026-12-06 (4th batch, report from docs/bugs/)
 
 - `replace-method-body-deleted-package-private-getters.md` (HIGH) → fixed `537df60`: `className` now also constrains `pattern` mode in `ReplaceMethodBodyRecipe`/`RemoveMemberRecipe` (no more wildcard hits on same-named members in other classes); template substitution verifies the method declaration survives, so a body replace can never delete the method.
+
+## Archive — resolved findings 2026-12-10 (4 reports from docs/bugs/)
+
+- `2026-12-10-edit-line-snapshot-lookup-absolute-vs-relative-keys.md` → fixed `14b7ccd`: canonicalized, root-aware snapshot keys (absolute and relative paths both match).
+- `2026-12-10-edit-line-stale-line-numbers.md` → fixed `14b7ccd` (+ `dd2c49d`): fail-closed on stale snapshot with current fingerprint; fresh read from disk when expectedFingerprint matches.
+- `2026-12-10-remove-member-scope-defaults-to-method.md` → fixed `e060e43`: scope auto-detected from the Spoon model; MEMBER_NOT_FOUND hints at the other member kind.
+- `2026-12-10-test-classes-not-loaded.md` → fixed `8cbd6d6`: `includeTests=true` on load adds test source roots (Maven testSourceDirectory/add-test-source, wjj `test/`, Gradle/RAW), remembered across reloads.

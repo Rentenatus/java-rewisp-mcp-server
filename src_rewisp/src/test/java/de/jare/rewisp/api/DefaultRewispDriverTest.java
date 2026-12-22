@@ -325,9 +325,11 @@ class DefaultRewispDriverTest {
         var scope = assertThrows(RewispException.class, () -> editing.renameSymbol(
                 new RewispDriver.RenameRequest("demo", "p.Shape", "surface", "x", "package", true, false)));
         assertEquals("INVALID_SCOPE", scope.code());
-        var noEngine = assertThrows(RewispException.class, () -> new DefaultRewispDriver(manager, em).renameSymbol(
-                new RewispDriver.RenameRequest("demo", "p.Shape", "surface", "x", "method", true, false)));
-        assertEquals("OPENREWRITE_REQUIRED", noEngine.code());
+        // REWRITE Lite: rename_symbol kommt ohne OpenRewrite-Engine aus (harter Schnitt in der Edit-Schicht)
+        var noEngine = new DefaultRewispDriver(manager, em).renameSymbol(
+                new RewispDriver.RenameRequest("demo", "p.Shape", "surface", "area2", "method", true, false));
+        assertFalse(noEngine.dryRun());
+        assertTrue(Files.readString(shape).contains("area2()"));
     }
 
     private DefaultRewispDriver editingDriver() throws Exception {
@@ -641,5 +643,21 @@ class DefaultRewispDriverTest {
         assertEquals(1, result.projects().size());
         tx.beginTransaction(); // must NOT throw DOMAIN_ERROR "already active"
         tx.rollbackTransaction();
+    }
+
+    @Test
+    void loadWithIncludeTests_loadsTestClasses() throws Exception {
+        // F4: includeTests=true -> Testklassen sind im Modell (get_file_content/edit_line etc.)
+        Files.createDirectories(tempDir.resolve("src/test/java/p"));
+        Files.writeString(tempDir.resolve("src/test/java/p/MainTest.java"),
+                "package p;\n\nclass MainTest {\n    void t() {}\n}\n");
+        var withoutTests = driver.loadProject(
+                new RewispDriver.LoadRequest(tempDir.toString(), "demo-plain", null, false, null, false));
+        var withTests = driver.loadProject(
+                new RewispDriver.LoadRequest(tempDir.toString(), "demo-tests", null, false, null, true));
+        int plainTypes = withoutTests.types();
+        int testTypes = withTests.types();
+        assertTrue(testTypes == plainTypes + 1,
+                "with includeTests one more type (MainTest) expected: plain=" + plainTypes + " tests=" + testTypes);
     }
 }

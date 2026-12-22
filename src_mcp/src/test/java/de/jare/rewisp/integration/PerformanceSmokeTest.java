@@ -82,7 +82,7 @@ class PerformanceSmokeTest extends AbstractIntegrationTestBase {
     void testEditOnLargeFixtureBuildsTheSpoonModelOnce() throws Exception {
         projectManager.ensureSpoonModel(projectName);
         long warmStart = System.currentTimeMillis();
-        de.jare.rewisp.Warmup.run(de.jare.rewisp.testsupport.RewriteTestSupport.newEngine()); // wie beim Serverstart im Hintergrund
+        de.jare.rewisp.Warmup.run(); // wie beim Serverstart im Hintergrund
         System.out.println("PERF warm-up: " + (System.currentTimeMillis() - warmStart) + " ms");
         int before = projectManager.spoonBuildCount();
 

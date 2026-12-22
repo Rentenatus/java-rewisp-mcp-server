@@ -70,7 +70,9 @@ public class ListClassesTool extends BaseReadTool {
                 "name", Map.of("type", "string", "description", "Project name or alias"),
                 "package", Map.of("type", "string", "description", "Optional: filter by package qualified name"),
                 "recursive", Map.of("type", "boolean", "description", "Optional: include sub-packages of the package filter (default false)"),
-                "includeNested", Map.of("type", "boolean", "description", "Optional: also list nested (inner) types (default false)"));
+                "includeNested", Map.of("type", "boolean", "description", "Optional: also list nested (inner) types (default false)"),
+                "limit", Map.of("type", "integer", "description", "Optional: page size (default 100, max 1000); response carries searchId + 'next' hint while hasMore=true"),
+                "offset", Map.of("type", "integer", "description", "Optional: start offset into the class list (default 0)"));
     }
 /**
  * Returns the list of required argument keys for this tool.
@@ -84,23 +86,41 @@ public class ListClassesTool extends BaseReadTool {
     public CallToolResult doHandle(McpSyncServerExchange exchange, CallToolRequest request) {
         String name = arg(request, "name");
         String pkgFilter = arg(request, "package");
-        var types = driver.listClasses(name, pkgFilter, boolArg(request, "recursive"), boolArg(request, "includeNested"));
+        Integer limit = readIntArg(request, "limit");
+        Integer offset = readIntArg(request, "offset");
+        var page = driver.listClassesPaged(name, pkgFilter, boolArg(request, "recursive"),
+                boolArg(request, "includeNested"), limit, offset);
         var entry = findEntry(name);
 
         StringBuilder sb = new StringBuilder("# Classes");
         if (pkgFilter != null && !pkgFilter.isBlank()) {
             sb.append(" in `").append(pkgFilter).append("`");
         }
-        sb.append(" (").append(entry.name()).append(")\n\n");
-        sb.append("**Total:** ").append(types.size()).append(" types\n\n");
+        sb.append(" (").append(entry.name()).append(") — offset ").append(page.offset())
+          .append(", limit ").append(page.limit()).append(", total ").append(page.total())
+          .append(page.hasMore() ? ", hasMore=true" : ", hasMore=false").append("\n\n");
+        sb.append("**Total:** ").append(page.total()).append(" types (showing ").append(page.items().size()).append(")\n\n");
 
-        for (var type : types) {
+        for (var type : page.items()) {
             sb.append("- **").append(type.qualifiedName()).append("**");
             sb.append(" (").append(type.kind()).append(", ").append(type.methods()).append(" methods)");
             if (type.isPublic()) sb.append(" `public`");
             sb.append("\n");
         }
+        if (page.next() != null) {
+            sb.append("\n> ").append(page.next());
+        }
 
         return ok(sb);
+    }
+
+    private static Integer readIntArg(CallToolRequest request, String key) {
+        Object raw = request.arguments() == null ? null : request.arguments().get(key);
+        if (raw == null || String.valueOf(raw).isBlank()) return null;
+        try {
+            return Integer.valueOf(String.valueOf(raw).trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(key + " must be an integer");
+        }
     }
 }

@@ -70,4 +70,42 @@ class ProjectLoaderPathTest {
                 () -> loader.resolveSource("/z/does/not/exist-" + System.nanoTime()));
         assertEquals("FILE_NOT_FOUND", e.getType());
     }
+
+    @Test
+    void posixTmpPathFallsBackToWindowsTemp() throws Exception {
+        assumeTrue(isWindows(), "Windows-only");
+        String temp = System.getenv("TEMP");
+        assumeTrue(temp != null && !temp.isBlank(), "TEMP not set");
+        String name = "rewisp-n127-" + System.nanoTime();
+        Path dir = Files.createDirectories(Path.of(temp, name));
+        try {
+            Files.writeString(dir.resolve("A.java"), "class A {}\n");
+            ProjectLoader loader = new ProjectLoader(1_000_000, 100);
+            Path resolved = loader.resolveSource("/tmp/" + name);
+            assertEquals(dir.toAbsolutePath().normalize(), resolved,
+                    "/tmp/" + name + " must resolve to %TEMP%\\" + name);
+        } finally {
+            Files.walk(dir).sorted(java.util.Comparator.reverseOrder()).forEach(f -> {
+                try { Files.deleteIfExists(f); } catch (Exception ignored) {}
+            });
+        }
+    }
+
+    @Test
+    void tildePathFallsBackToUserHome() throws Exception {
+        assumeTrue(isWindows(), "Windows-only");
+        String home = System.getProperty("user.home");
+        String name = "rewisp-n127-home-" + System.nanoTime();
+        Path dir = Files.createDirectories(Path.of(home, name));
+        try {
+            Files.writeString(dir.resolve("A.java"), "class A {}\n");
+            ProjectLoader loader = new ProjectLoader(1_000_000, 100);
+            Path resolved = loader.resolveSource("~/" + name);
+            assertEquals(dir.toAbsolutePath().normalize(), resolved);
+        } finally {
+            Files.walk(dir).sorted(java.util.Comparator.reverseOrder()).forEach(f -> {
+                try { Files.deleteIfExists(f); } catch (Exception ignored) {}
+            });
+        }
+    }
 }

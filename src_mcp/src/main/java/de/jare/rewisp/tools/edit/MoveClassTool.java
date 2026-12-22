@@ -68,9 +68,9 @@ public class MoveClassTool extends BaseEditTool {
 
     @Override
     protected String toolDescription() {
-        return "[REWRITE] Move a class to a different package. Rewrites package declaration and updates "
+        return "[jsonCasted Lite Parser] Move a class to a different package. Rewrites package declaration and updates "
                 + "imports across all loaded projects. "
-                + "Content via OpenRewrite; Spoon only for pre-edit analysis.";
+                + "Content via the jsonCasted Lite Parser; Spoon only for pre-edit analysis.";
     }
 
     @Override
@@ -105,7 +105,7 @@ public class MoveClassTool extends BaseEditTool {
 
         String newQualified = result.movedTo();
         StringBuilder sb = new StringBuilder();
-        sb.append("Moved: ").append(className).append(" -> ").append(newQualified).append(" [OpenRewrite]\n");
+        sb.append("Moved: ").append(className).append(" -> ").append(newQualified).append(" [lite]\n");
         sb.append("Imports updated: ").append(result.importsUpdated()).append("\n");
         if (result.deletionDeferred()) {
             sb.append("NOTE: old file deletion deferred to commit_transaction.\n");
