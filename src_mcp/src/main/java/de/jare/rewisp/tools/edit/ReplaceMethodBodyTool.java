@@ -63,12 +63,12 @@ public class ReplaceMethodBodyTool extends BaseEditTool {
 
     @Override protected String toolName() { return "replace_method_body"; }
     @Override protected String toolDescription() {
-        return "[REWRITE] Replace the entire body of an existing method or constructor "
+        return "[jsonCasted Lite Parser] Replace the entire body of an existing method or constructor "
                 + "(methodName = class name or \"<init>\" targets the constructor). "
                 + "Signature must match exactly. "
                 + "Automatic import resolution: types not resolvable in the current scope are searched "
                 + "in the project and imports are inserted. Unresolved types block the edit. "
-                + "Content via REWRITE Lite (byte-exact body splice); Spoon only for pre-edit analysis.";
+                + "Content via the jsonCasted Lite Parser (byte-exact body splice); Spoon only for pre-edit analysis.";
     }
     @Override protected Map<String, Object> toolProperties() {
         return Map.of(

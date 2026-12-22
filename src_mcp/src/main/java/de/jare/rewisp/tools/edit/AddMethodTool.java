@@ -66,14 +66,14 @@ public class AddMethodTool extends BaseEditTool {
 
     @Override
     protected String toolDescription() {
-        return "[REWRITE] Add a new method to an existing class or interface. Checks for erasure collisions. "
+        return "[jsonCasted Lite Parser] Add a new method to an existing class or interface. Checks for erasure collisions. "
                 + "Automatic import resolution applies to types in the signature and body. "
                 + "On an interface: with no body, emits an abstract method (semicolon); "
                 + "with a body, emits a 'default' method (Java 8+). On a class: with no body, "
                 + "emits an empty-bodied method; with a body, emits the full method. "
                 + "@Override is added automatically when the signature overrides a supertype method "
                 + "(disable with autoOverride=false). "
-                + "Edit via REWRITE Lite; Spoon only for pre-edit analysis.";
+                + "Edit via the jsonCasted Lite Parser; Spoon only for pre-edit analysis.";
     }
 
     @Override

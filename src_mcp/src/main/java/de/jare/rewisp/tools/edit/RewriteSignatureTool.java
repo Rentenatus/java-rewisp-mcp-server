@@ -65,11 +65,11 @@ public class RewriteSignatureTool extends BaseEditTool {
 
     @Override protected String toolName() { return "rewrite_signature"; }
     @Override protected String toolDescription() {
-        return "[REWRITE] Change a method's signature (return type and/or parameters). Two modes: "
+        return "[jsonCasted Lite Parser] Change a method's signature (return type and/or parameters). Two modes: "
                 + "signature_only (change just the declaration, no caller updates — useful for "
                 + "interface methods or staged refactoring) or signature_and_callers (default: "
                 + "inserts TODO markers at call sites so arguments can be reviewed). "
-                + "Content via OpenRewrite; Spoon only for pre-edit analysis.";
+                + "Content via the jsonCasted Lite Parser; Spoon only for pre-edit analysis.";
     }
     @Override protected Map<String, Object> toolProperties() {
         return Map.of(

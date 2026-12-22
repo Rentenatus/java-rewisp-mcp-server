@@ -40,7 +40,7 @@ public class MergeGeneratedTool extends BaseEditTool {
 
     @Override protected String toolName() { return "merge_generated"; }
     @Override protected String toolDescription() {
-        return "[REWRITE-Lite] Merges generated artifacts into project files via three-way structured merge "
+        return "[jsonCasted Lite Parser] Merges generated artifacts into project files via three-way structured merge "
                 + "(base = sidecar .gen/<rel>.base, ours = artifact, theirs = current file with user edits). "
                 + "mode 'MERGE' (default) merges additively and reports body conflicts per file; "
                 + "'WHOLESALE' overwrites the target. Paths are relative to the project root and may not "

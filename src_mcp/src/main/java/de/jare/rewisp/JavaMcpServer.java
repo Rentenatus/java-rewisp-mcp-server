@@ -101,11 +101,11 @@ public class JavaMcpServer {
      * N targets via 'pattern', dryRun by default).
      */
     static final String SERVER_INSTRUCTIONS =
-            "rewisp edits Java code exclusively via REWRITE Lite with byte-exact splices where possible: "
+            "rewisp edits Java code exclusively via the jsonCasted Lite Parser (de.jare.javaparser.lite) with byte-exact splices where possible: "
             + "unchanged code keeps its exact formatting — files are never re-formatted wholesale. Spoon is "
             + "used read-only for analysis (inspect_*, search_source, find_*), never for writing. "
             + "edit_line is a line-based text edit (byte-exact except the edited line). "
-            + "Single structural edits: the REWRITE tools (add_method, replace_method_body, rename_symbol, ...). "
+            + "Single structural edits: the edit tools (add_method, replace_method_body, rename_symbol, ...). "
             + "Bulk mechanical refactorings across many methods/classes: transform_project with a recipe "
             + "(see list_recipes), optionally with a 'pattern' (MethodMatcher-like signature syntax) so one "
             + "recipe hits N targets — dryRun defaults to true. "
@@ -366,22 +366,47 @@ public class JavaMcpServer {
         McpJsonMapper jsonMapper = new JacksonMcpJsonMapperSupplier().get();
         StdioServerTransportProvider transportProvider = new StdioServerTransportProvider(jsonMapper);
 
+        // N125: Tool-Calls strikt in Eingabereihenfolge ausfuehren (ein Thread), damit z.B. ein
+        // load_java_project garantiert vor nachfolgenden Edit-Calls abgeschlossen ist — paralleles
+        // Dispatching liess Edits sonst vor dem Load durchlaufen ("no project found").
+        java.util.concurrent.ExecutorService toolExecutor = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "rewisp-tool-serial");
+            t.setDaemon(true);
+            return t;
+        });
+        List<McpServerFeatures.SyncToolSpecification> serializedSpecs = toolSpecs.stream()
+                .map(spec -> new McpServerFeatures.SyncToolSpecification(spec.tool(),
+                        (exchange, request) -> {
+                            try {
+                                return toolExecutor.submit(() -> spec.callHandler().apply(exchange, request)).get();
+                            } catch (java.util.concurrent.ExecutionException e) {
+                                Throwable c = e.getCause();
+                                if (c instanceof RuntimeException re) throw re;
+                                if (c instanceof Error err) throw err;
+                                throw new RuntimeException(c);
+                            } catch (InterruptedException ie) {
+                                Thread.currentThread().interrupt();
+                                throw new RuntimeException(ie);
+                            }
+                        }))
+                .toList();
+
         var server = McpServer.sync(transportProvider)
                 .serverInfo("rewisp", serverVersion)
                 .instructions(SERVER_INSTRUCTIONS)
                 .capabilities(McpSchema.ServerCapabilities.builder()
                         .tools(true)
                         .build())
-                .tools(toolSpecs)
+                .tools(serializedSpecs)
                 .build();
 
         log.info("MCP server started (rewisp v{}).", serverVersion);
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            // N125: closeGracefully() wird bereits im Hauptthread (mit Timeout) ausgefuehrt —
+            // ein zweiter Aufruf im Hook kann blockieren und den JVM-Exit verzoegern/vehindern
             log.info("Shutting down rewisp...");
-            server.closeGracefully();
             latch.countDown();
-            log.info("rewisp shutdown complete");
         }));
 
         try {
@@ -390,8 +415,27 @@ public class JavaMcpServer {
             log.warn("Main thread interrupted", e);
             Thread.currentThread().interrupt();
         }
-        // Erreicht, wenn stdin geschlossen wurde: Shutdown-Hook (closeGracefully) laeuft beim Beenden
+        // N125: stdin-EOF -> Grace-Shutdown statt sofortigem Exit: erst alle bereits dispatchten
+        // Tool-Calls zu Ende fuehren (Responses flushen), dann closeGracefully — sonst gingen
+        // Antworten verloren, waehrend die Datei-Writes trotzdem passierten.
+        log.info("stdin closed - draining in-flight tool calls (max 60s) ...");
+        toolExecutor.shutdown();
+        try {
+            boolean drained = toolExecutor.awaitTermination(60, java.util.concurrent.TimeUnit.SECONDS);
+            log.info("stdin closed - tool calls drained (drained={}).", drained);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.info("stdin closed - interrupted while draining.");
+        }
+        Thread closer = new Thread(() -> server.closeGracefully(), "rewisp-close");
+        closer.setDaemon(true);
+        closer.start();
+        try {
+            closer.join(15000);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
         log.info("stdin closed - exiting.");
-        System.exit(0);
+        Runtime.getRuntime().halt(0); // halt statt exit: Shutdown-Hook darf den Exit nicht blockieren (N125)
     }
 }

@@ -110,7 +110,13 @@ public class LoadJavaProjectTool implements McpTool {
                                                 + "Default false. Remembered across reloads of this project. "
                                                 + "With \"lenient\", a load that fails only because of the test "
                                                 + "sources (e.g. unresolvable test imports) is retried without "
-                                                + "test sources and reported as a warning (N118).")
+                                                + "test sources and reported as a warning (N118)."),
+                                "lenient", Map.of("type", "boolean",
+                                        "description", "If true and the load fails with PARSE_ERROR because of "
+                                                + "broken source files, the load is retried without those files: "
+                                                + "they are excluded from the Spoon model but stay in the text "
+                                                + "snapshot (repairable via edit tools), and a warning lists them "
+                                                + "(N124). Default false.")
                         ),
                         "required", List.of("source")
                 ))
@@ -129,6 +135,7 @@ public class LoadJavaProjectTool implements McpTool {
                 String includeTestsRaw = arg(request, "includeTests");
                 boolean lenientTests = includeTestsRaw != null && includeTestsRaw.trim().equalsIgnoreCase("lenient");
                 Boolean includeTestsArg = lenientTests ? Boolean.TRUE : boolArg(request, "includeTests");
+                boolean lenient = boolArg(request, "lenient") != null && boolArg(request, "lenient");
 
                 Instant expiryDate = null;
                 if (expiryDateStr != null && !expiryDateStr.isBlank()) {
@@ -145,7 +152,7 @@ public class LoadJavaProjectTool implements McpTool {
                 LOG.info("Loading Java project: {} (alias={}, delombok={}, editable={})",
                         source, alias, autoDelombok, editableArg);
                 var entry = driver.loadProject(new de.jare.rewisp.api.RewispDriver.LoadRequest(
-                        source, alias, expiryDate, autoDelombok, editableArg, includeTestsArg, lenientTests));
+                        source, alias, expiryDate, autoDelombok, editableArg, includeTestsArg, lenientTests, lenient));
                 ObjectNode json = MAPPER.createObjectNode();
                 json.put("error", false);
                 json.put("message", "Java project loaded successfully");
@@ -163,6 +170,9 @@ public class LoadJavaProjectTool implements McpTool {
                             + "If you set delombok=false, getters/setters/equals/etc. are absent from the model.");
                 }
                 String lenientWarning = manager.lenientTestWarning(entry.name());
+                if (lenientWarning == null) {
+                    lenientWarning = manager.lenientLoadWarning(entry.name());
+                }
                 if (lenientWarning != null) {
                     json.put("warning", lenientWarning);
                 }

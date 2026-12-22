@@ -62,9 +62,9 @@ public class EditAnnotationTool extends BaseEditTool {
 
     @Override protected String toolName() { return "edit_annotation"; }
     @Override protected String toolDescription() {
-        return "[REWRITE] Edit the attributes of an existing annotation on a class, method, or field. "
+        return "[jsonCasted Lite Parser] Edit the attributes of an existing annotation on a class, method, or field. "
                 + "The annotation must already exist (use add_annotation first). "
-                + "Content via OpenRewrite; Spoon only for pre-edit analysis.";
+                + "Content via the jsonCasted Lite Parser; Spoon only for pre-edit analysis.";
     }
     @Override protected Map<String, Object> toolProperties() {
         return Map.of(

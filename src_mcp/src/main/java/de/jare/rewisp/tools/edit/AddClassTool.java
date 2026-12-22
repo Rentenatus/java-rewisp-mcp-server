@@ -68,8 +68,8 @@ public class AddClassTool extends BaseEditTool {
 
     @Override
     protected String toolDescription() {
-        return "[REWRITE] Create a new class, enum, interface, or abstract class in a package. "
-                + "The generated source is validated and normalized through the OpenRewrite parser; "
+        return "[jsonCasted Lite Parser] Create a new class, enum, interface, or abstract class in a package. "
+                + "The generated source is validated and normalized through the jsonCasted Lite Parser (de.jare.javaparser.lite); "
                 + "Spoon only for pre-edit analysis (import resolution).";
     }
 

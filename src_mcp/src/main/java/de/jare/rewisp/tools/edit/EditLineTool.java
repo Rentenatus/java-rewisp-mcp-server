@@ -63,7 +63,7 @@ public class EditLineTool extends BaseEditTool {
                 + "file stays byte-identical (no reformatting). CR characters are stripped from both "
                 + "the file content and newContent before matching, so the edit works regardless "
                 + "of CRLF or LF. The written line adopts the file's existing line ending. "
-                + "For structural edits use the [REWRITE] tools (OpenRewrite, lossless printing).";
+                + "For structural edits use the edit tools (jsonCasted Lite Parser, byte-exact splices).";
     }
     @Override protected Map<String, Object> toolProperties() {
         return Map.of(

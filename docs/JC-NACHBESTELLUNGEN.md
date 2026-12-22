@@ -1,4 +1,4 @@
-# Nachbestellungen an das jc-Team (REWRITE Lite, `de.jare.javaparser.lite`)
+# Nachbestellungen an das jc-Team (jsonCasted Lite Parser, `de.jare.javaparser.lite`)
 
 Sammlung aus der rewisp-Umstellung (feature/rewisp-lite). Nur Anforderungen —
 keine Commits in jc/jsonCasted_edit von uns.

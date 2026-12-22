@@ -410,7 +410,7 @@ class TransformProjectToolTest {
         String out = text(result);
         assertTrue(out.contains("scope:** required mode string"), out);
         assertTrue(out.contains("pattern:** optional signature pattern"), out);
-        assertTrue(out.contains("REWRITE-Lite"), out);
+        assertTrue(out.contains("jsonCasted Lite Parser"), out);
     }
 
     @Test

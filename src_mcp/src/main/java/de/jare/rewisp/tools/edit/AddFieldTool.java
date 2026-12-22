@@ -63,9 +63,9 @@ public class AddFieldTool extends BaseEditTool {
 
     @Override
     protected String toolDescription() {
-        return "[REWRITE] Add a new field to an existing class. Automatic import resolution applies "
+        return "[jsonCasted Lite Parser] Add a new field to an existing class. Automatic import resolution applies "
                 + "to the field type and initializer expression. "
-                + "Edit via OpenRewrite; Spoon only for pre-edit analysis.";
+                + "Edit via the jsonCasted Lite Parser; Spoon only for pre-edit analysis.";
     }
 
     @Override

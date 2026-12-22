@@ -243,9 +243,9 @@ class RemoveMemberToolTest {
         RemoveMemberTool tool = new RemoveMemberTool(projectManager, editManager, RewriteTestSupport.newEngine());
         
         String description = tool.toolDescription();
-        assertTrue(description.contains("REWRITE"));
+        assertTrue(description.contains("jsonCasted Lite Parser"));
         assertTrue(description.contains("Remove a method"));
-        assertTrue(description.contains("OpenRewrite"));
+        assertTrue(description.contains("jsonCasted Lite Parser"));
     }
 
     @Test

@@ -360,18 +360,26 @@ public interface RewispDriver {
      * @param expiry   optional expiry date (otherwise default lifetime)
      * @param delombok {@code true} (default): detect Lombok and delombok
      * @param editable {@code null}: default (editable); {@code false}: read-only
+     * @param lenient  {@code true}: a load that fails with PARSE_ERROR because of broken source
+     *                 files is retried without those files (excluded from the Spoon model, but
+     *                 present in the text snapshot — repairable via edit tools); a warning is
+     *                 stored per project (N124)
      */
     record LoadRequest(String source, String alias, Instant expiry, boolean delombok, Boolean editable,
-                       Boolean includeTests, boolean lenientTests) {
+                       Boolean includeTests, boolean lenientTests, boolean lenient) {
         public LoadRequest(String source, String alias, Instant expiry, boolean delombok, Boolean editable) {
-            this(source, alias, expiry, delombok, editable, null, false);
+            this(source, alias, expiry, delombok, editable, null, false, false);
         }
         public LoadRequest(String source, String alias, Instant expiry, boolean delombok, Boolean editable,
                            Boolean includeTests) {
-            this(source, alias, expiry, delombok, editable, includeTests, false);
+            this(source, alias, expiry, delombok, editable, includeTests, false, false);
+        }
+        public LoadRequest(String source, String alias, Instant expiry, boolean delombok, Boolean editable,
+                           Boolean includeTests, boolean lenientTests) {
+            this(source, alias, expiry, delombok, editable, includeTests, lenientTests, false);
         }
         public static LoadRequest of(String source) {
-            return new LoadRequest(source, null, null, true, null, null, false);
+            return new LoadRequest(source, null, null, true, null, null, false, false);
         }
     }
 

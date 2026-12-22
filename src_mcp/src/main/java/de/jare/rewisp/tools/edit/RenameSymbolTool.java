@@ -62,9 +62,9 @@ public class RenameSymbolTool extends BaseEditTool {
 
     @Override
     protected String toolDescription() {
-        return "[REWRITE] Rename a class, method, or field. By default updates every caller (global). "
+        return "[jsonCasted Lite Parser] Rename a class, method, or field. By default updates every caller (global). "
                 + "Set updateCallers=false to rename only the declaration without touching call sites. "
-                + "Edit via OpenRewrite; Spoon only for pre-edit analysis.";
+                + "Edit via the jsonCasted Lite Parser; Spoon only for pre-edit analysis.";
     }
 
     @Override

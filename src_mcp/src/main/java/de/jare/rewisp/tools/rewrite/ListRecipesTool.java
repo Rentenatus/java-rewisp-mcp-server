@@ -31,9 +31,9 @@ public class ListRecipesTool extends BaseReadTool {
 
     @Override protected String toolName() { return "list_recipes"; }
     @Override protected String toolDescription() {
-        return "[REWRITE-Lite] Lists the lite recipe catalog (id, display name, description, risk, "
+        return "[jsonCasted Lite Parser] Lists the lite recipe catalog (id, display name, description, risk, "
                 + "allowedParameters). Use transform_project with one of these ids (plus parameters) "
-                + "to run a recipe project-wide; external OpenRewrite YAML is no longer supported. "
+                + "to run a recipe project-wide; external declarative YAML recipes are no longer supported. "
                 + "Read-only.";
     }
     @Override protected Map<String, Object> toolProperties() { return Map.of(); }
@@ -42,7 +42,7 @@ public class ListRecipesTool extends BaseReadTool {
     @Override
     public CallToolResult doHandle(McpSyncServerExchange exchange, CallToolRequest request) {
         List<RecipeDefinition> recipes = LiteRecipeCatalog.asRecipeDefinitions();
-        StringBuilder sb = new StringBuilder("# Recipes (REWRITE-Lite catalog)\n\n");
+        StringBuilder sb = new StringBuilder("# Recipes (jsonCasted Lite Parser catalog)\n\n");
         sb.append("**Total:** ").append(recipes.size()).append(" recipe(s). ");
         sb.append("Run one project-wide with `transform_project` (dryRun defaults to true).\n\n");
         for (RecipeDefinition def : recipes) {

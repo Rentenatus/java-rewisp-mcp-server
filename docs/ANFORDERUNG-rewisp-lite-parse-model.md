@@ -1,4 +1,4 @@
-# Anforderung: REWRITE-Lite-Parse-Modell (Kommentare und Parse-Fehler als Modellknoten)
+# Anforderung: jsonCasted-Lite-Parser-Modell (Kommentare und Parse-Fehler als Modellknoten)
 
 - **Status:** Anforderung — Konzept entschieden 2026-12-20, siehe jc `docs/concepts/lite-parse-model.md` (`de.jare.javaparser.lite`, Signatur-Level, ERROR-Recovery-Knoten, COMMENT als Deklarationsfeld). Umsetzung läuft schrittweise in jc. Offener Punkt „Edit-Tools nach Signatur-Schnitt" bleibt beim rewisp-Team.
 Siehe jc `docs/concepts/lite-parse-model.md` §10 für Modellstruktur (Baum) + serialisiertes JSON-Beispiel eines geparsten Units.
@@ -7,7 +7,7 @@ Siehe jc `docs/concepts/lite-parse-model.md` §10 für Modellstruktur (Baum) + s
 
 ## Entscheidung (vorgegeben)
 
-- **Harte Umstellung auf REWRITE Lite, kein Fallback auf OpenRewrite/Spoon.** Agenten-Navigation und Signatur-Edits laufen künftig auf dem Lite-Modell — auch bei nicht kompilierbarem Code.
+- **Harte Umstellung auf jsonCasted Lite Parser, kein Fallback auf OpenRewrite/Spoon.** Agenten-Navigation und Signatur-Edits laufen künftig auf dem Lite-Modell — auch bei nicht kompilierbarem Code.
 - **TOML wird abgeschafft.** Es gibt keinen Format-Wechsel von JSON auf TOML. Stattdessen wird das Parse-Modell so erweitert, dass Kommentare und Parse-Fehler eigene Knoten sind — dann trägt JSON (bzw. das JsonCasted-Modell) Kommentare verlustfrei, ohne ein neues Format einzuführen.
 
 ## Anforderung an das Parse-Modell

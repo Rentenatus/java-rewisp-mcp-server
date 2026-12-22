@@ -69,3 +69,10 @@ Hinweis: `bugs/2026-12-10-edit-line-snapshot-lookup-absolute-vs-relative-keys.md
 | N121 | Bug: `edit_line` zeilennummernbasiert ohne Stale-Schutz nach externen Änderungen (Schwere: mittel (Edit landet an falscher Zeile, Quelle wird korrupt)) | bugs/2026-12-10-edit-line-stale-line-numbers.md | — |
 | N122 | Unannehmlichkeit: `remove_member` defaultet `scope` auf "method" (Schwere: niedrig (UX)) | bugs/2026-12-10-remove-member-scope-defaults-to-method.md | — |
 | N123 | Bug: Testklassen werden nicht geladen — Edit-Tools nur für Haupt-Quellen (Schwere: mittel (Edit-Features für Tests unbenutzbar)) | bugs/2026-12-10-test-classes-not-loaded.md | — |
+| N124 | `load_java_project` hartes PARSE_ERROR bei kaputter Haupt-Quelle — Projekt nicht ladbar/reparierbar | bugs/2026-12-22-load-java-project-hard-parse-error-on-broken-main-source.md | **behoben 2026-12-22 (uncommitted)** — `lenient=true`, siehe CHANGELOG |
+| N125 | Paralleles Dispatching (Load-Race) + verworfene Antworten bei stdin-Close | bugs/2026-12-22-parallel-dispatch-and-lost-responses-on-stdin-close.md | **behoben 2026-12-22 (uncommitted)** — serieller Tool-Executor + Grace-Shutdown, siehe CHANGELOG |
+| N126 | User-facing Strings noch „REWRITE Lite“/„OpenRewrite“ statt „jsonCasted Lite Parser“ | bugs/2026-12-22-user-facing-strings-still-say-REWRITE-Lite.md | **behoben 2026-12-22 (uncommitted)**, siehe CHANGELOG |
+| N127 | POSIX-Pfad `/tmp/...` wird auf Windows zu `C:\tmp\...` (FILE_NOT_FOUND) | bugs/2026-12-22-posix-path-mangled-to-drive-root.md | — |
+| N128 | `edit_line` ohne Guard — kaputte Zeile wird kommentarlos geschrieben | bugs/2026-12-22-edit-line-no-guard-can-write-broken-source.md | — |
+| N129 | Kein `status`-Tool — Version nur via initialize serverInfo | bugs/2026-12-22-no-status-tool.md | — |
+| N130 | Eine malformed JSON-Zeile auf stdin killt den SDK-Reader-Thread — Server hängt danach, EOF wird nicht signalisiert | bugs/2026-12-22-malformed-json-line-kills-stdio-reader.md | — |

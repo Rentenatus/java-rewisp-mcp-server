@@ -301,9 +301,9 @@ class ReplaceMethodBodyToolTest {
         ReplaceMethodBodyTool tool = new ReplaceMethodBodyTool(projectManager, editManager, RewriteTestSupport.newEngine());
         
         String description = tool.toolDescription();
-        assertTrue(description.contains("REWRITE"));
+        assertTrue(description.contains("jsonCasted Lite Parser"));
         assertTrue(description.contains("Replace the entire body"));
-        assertTrue(description.contains("REWRITE Lite"));
+        assertTrue(description.contains("jsonCasted Lite Parser"));
     }
 
     @Test

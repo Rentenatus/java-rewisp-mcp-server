@@ -58,7 +58,7 @@ final class TransformProjectOperations {
                 || (request.recipeFile() != null && !request.recipeFile().isBlank())) {
             throw new RewispException(ErrorType.INVALID_PARAMS,
                     "External declarative OpenRewrite YAML (recipeYaml/recipeFile) is no longer supported: "
-                            + "the edit layer runs on REWRITE Lite (hard cutover, no OpenRewrite fallback). "
+                            + "the edit layer runs on the jsonCasted Lite Parser (hard cutover, no OpenRewrite fallback). "
                             + "Use a recipeId from list_recipes plus parameters instead.",
                     errorContext);
         }

@@ -1,7 +1,7 @@
-# Umstellungskonzept: rewisp REWRITE-Schicht (OpenRewrite) → REWRITE Lite
+# Umstellungskonzept: rewisp REWRITE-Schicht (OpenRewrite) → jsonCasted Lite Parser
 
 - **Status:** Phasen 1–6 umgesetzt auf `feature/rewisp-lite` (Stand 2026-12-21; Phase 5 = harter Schnitt, Commit `bdd1289`; Phase 6 = `merge_generated` mit jc-`LiteThreeWayMerger` + TX-Anbindung). Suite grün: core 476, mcp 418 Tests, 0 Failures.
-- **Richtung:** **Spoon bleibt vollständig erhalten** (Load, Read-Tools, Pre-Analysis, `typecheck_project`, delombok, `EDIT_BREAKS_COMPILATION`-Validator). **Nur die REWRITE-Schicht (OpenRewrite) wird komplett durch REWRITE Lite abgelöst** — kein Fallback auf OR in der Edit-Schicht.
+- **Richtung:** **Spoon bleibt vollständig erhalten** (Load, Read-Tools, Pre-Analysis, `typecheck_project`, delombok, `EDIT_BREAKS_COMPILATION`-Validator). **Nur die REWRITE-Schicht (OpenRewrite) wird komplett durch jsonCasted Lite Parser abgelöst** — kein Fallback auf OR in der Edit-Schicht.
 - **Bezug:** `docs/ANFORDERUNG-rewisp-lite-parse-model.md` (Anforderung + Tool-Auswahl), jc `docs/concepts/lite-parse-model.md` (Implementierung, jc-Commit `723b7c1`, Suite 433/433), `Downloads/rewrite-lite-architektur.md` (Layer 1–3)
 - **Grundsatz:** Das Konzept lebt in *diesem* Repo (rewisp). In die anderen Team-Repos (jsonCasted, jsonCasted_edit, wjj) wird nicht committet.
 
