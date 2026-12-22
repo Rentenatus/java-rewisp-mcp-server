@@ -71,7 +71,7 @@ of an AI agent working with the server:
 | `get_file_content` | file content from the snapshot (without line numbers and fingerprint) |
 | `get_element_position` | exact position (file, line, column) of an element |
 | `search_source` | text search in the source (plain text, **not** a regex); `query` for one term or `queries` array for several literal terms (merged); optional `pathGlob`, `wholeWord`, `caseSensitive`, `limit`/`offset` — paginated results carry `searchId` + a ready-to-use `next` hint for `search_next` |
-| `find_references` | all references to a symbol (class/method/field) |
+| `find_references` | all references to a symbol (class/method/field); regex blob fallback over the lite model (untyped) when the type is not in the Spoon model |
 | `find_implementations` | implementations of an interface |
 | `get_type_hierarchy` | inheritance hierarchy of a class |
 
@@ -89,7 +89,7 @@ writing (`EDIT_BREAKS_COMPILATION` otherwise; see README).
 |------|-------------|
 | `edit_line` | replace a single line (fingerprint-checked, self-refreshing); byte-exact except that line |
 | `rename_symbol` | rename class/method/field; callers updated via typed Spoon references (overrides incl.), optional `updateCallers=false` |
-| `replace_method_body` | replace a method **or constructor** body (methodName = class name or `<init>`) |
+| `replace_method_body` | replace a method **or constructor** body (methodName = class name or `<init>`); anonymous classes on field level are addressable as `Owner$1` |
 | `add_method` | add a method; `@Override` added automatically when overriding a supertype (`autoOverride=false` disables) |
 | `add_field` | add a field; `validate=false` skips the compile check for this edit (e.g. `final` before ctor assignment) |
 | `remove_member` | remove a method/field; `scope` auto-detected; `mode=hard` skips the compile check |
@@ -136,7 +136,7 @@ Pagination for `search_source`, `find_references`, `list_classes` (see `docs/KON
 | `search_list` | active search sessions of a project |
 | `search_close` | discard a search session |
 
-## Transactions (5 tools)
+## Transactions (6 tools)
 
 | Tool | Description |
 |------|-------------|
@@ -145,6 +145,7 @@ Pagination for `search_source`, `find_references`, `list_classes` (see `docs/KON
 | `rollback_transaction` | discard buffered changes and read the snapshot of the affected files back from disk (exception: already created directories remain, AP-1.13) |
 | `get_edit_summary` | edit log of the running session |
 | `get_transaction_diff` | diff between the frozen state (contents at the first access of the transaction) and the running transaction state; `statOnly` for a file overview; writes nothing |
+| `undo_last_edit` | restore the before-state of the last committed lite edit of a project (jc `LiteUndoHistory`); writes the restored files back and pops the history entry |
 
 ---
 
@@ -172,7 +173,7 @@ TransactionJournal) and 14 redundant single-purpose read tools.
 
 - This file contains no parameter schemas; the `inputSchema` in the tool classes is authoritative.
 - `reload_java_project`, `unload_java_project`, `reboot_spoon`, `check_project_dirty` change manager state even though their description says `[SPOON]`.
-- `find_references`, `search_source` and the caller counting of the edit tools only cover method bodies of top-level types; "no references" is no guarantee.
+- `find_references`, `search_source` and the caller counting of the edit tools only cover method bodies of top-level types (plus the untyped lite fallback for `find_references`); "no references" is no guarantee.
 - The earlier, never registered tools `find_unused_code`, `find_unreachable_code`, `find_deprecated_usages` were deleted (decision D1).
 - Details and work packages: [REVIEW-PLAN.md](REVIEW-PLAN.md).
 

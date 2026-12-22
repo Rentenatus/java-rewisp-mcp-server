@@ -19,7 +19,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import de.jare.rewisp.ProjectManager;
-import de.jare.rewisp.api.RewispDriver;
 import de.jare.rewisp.api.RewispException;
 import de.jare.rewisp.edit.EditManager;
 import de.jare.rewisp.model.ProjectEntry;

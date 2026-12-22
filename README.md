@@ -81,9 +81,9 @@ Key guarantees:
 | Edit (jsonCasted Lite Parser + line edit) | 15 | `add_method` (auto `@Override`), `add_field` (`validate` flag), `add_class`, `rename_symbol`, `replace_method_body` (incl. constructors), `rewrite_signature`, `move_class`, `add_annotation`, `edit_line`, `transform_project`, `list_recipes` |
 | Generator merge | 1 | `merge_generated` — three-way merge of generated code (sidecar `.gen/*.base`), transaction-aware |
 | JSON editing (jsonCasted) | 13 | `json_load`, `json_sessions`, `json_tree`, `json_get`, `json_find`, `json_search`, `json_set_value`, `json_undo`, `json_redo`, `json_diff`, `json_save`, `json_validate`, `json_close` |
-| Transactions | 5 | `begin_transaction`, `commit_transaction`, `rollback_transaction`, `get_edit_summary`, `get_transaction_diff` |
+| Transactions | 6 | `begin_transaction`, `commit_transaction`, `rollback_transaction`, `get_edit_summary`, `get_transaction_diff`, `undo_last_edit` |
 | Search sessions | 3 | `search_next`, `search_list`, `search_close` |
-| **Total** | **57** | |
+| **Total** | **59** | |
 
 Full tool documentation: [`docs/API-REFERENCE.md`](docs/API-REFERENCE.md) ·
 Architecture details: [`docs/ARCHITEKTUR.md`](docs/ARCHITEKTUR.md) ·
