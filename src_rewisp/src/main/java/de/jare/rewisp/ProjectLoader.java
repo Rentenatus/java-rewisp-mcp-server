@@ -140,6 +140,44 @@ public class ProjectLoader {
         return source;
     }
 
+    /**
+     * N127: Fallbacks fuer POSIX-Pfade auf Windows, wenn der as-is-Pfad (aktuelles Drive) nicht
+     * existiert: {@code ~/...} -> user.home; {@code /tmp/...} bzw. {@code /temp/...} ->
+     * {@code %TEMP%}/{@code %TMP%} (Git-Bash/MSYS mappt /tmp dorthin). Liefert null, wenn kein
+     * Kandidat existiert.
+     */
+    static Path findPosixFallback(String source) {
+        if (source == null || !FileSystems.getDefault().getSeparator().equals("\\")) return null;
+        String p = source.trim();
+        if (p.startsWith("file:")) {
+            try {
+                p = Path.of(java.net.URI.create(p)).toString();
+            } catch (IllegalArgumentException | FileSystemNotFoundException e) {
+                return null;
+            }
+        }
+        String norm = p.replace('\\', '/');
+        if (norm.startsWith("~/")) {
+            String home = System.getProperty("user.home");
+            if (home != null) {
+                Path cand = Path.of(home + norm.substring(1).replace('/', '\\')).normalize();
+                if (Files.exists(cand)) return cand;
+            }
+        }
+        String lower = norm.toLowerCase();
+        if (lower.startsWith("/tmp/") || lower.startsWith("/temp/")) {
+            String rest = norm.substring(norm.indexOf('/', 1)).replace('/', '\\');
+            for (String env : new String[]{"TEMP", "TMP"}) {
+                String base = System.getenv(env);
+                if (base != null && !base.isBlank()) {
+                    Path cand = Path.of(base + rest).normalize();
+                    if (Files.exists(cand)) return cand;
+                }
+            }
+        }
+        return null;
+    }
+
     public Path resolveSource(String source) throws ProjectLoadException {
         if (source == null || source.isBlank())
             throw new ProjectLoadException(ErrorType.INVALID_PARAMS, "source is required");
@@ -168,8 +206,17 @@ public class ProjectLoader {
             // N46: MSYS/POSIX-Drive-Pfad (/c/...) auf Windows nativ akzeptieren
             localPath = Path.of(toWindowsDrivePath(source)).normalize().toAbsolutePath();
         }
+        if (!Files.exists(localPath)) {
+            // N127: POSIX-Pfade ohne Drive-Buchstaben (/tmp/..., ~/...) auf Windows nativ aufloesen
+            Path fallback = findPosixFallback(source);
+            if (fallback != null) {
+                LOG.info("N127: source '{}' resolved via fallback to {}", source, fallback);
+                localPath = fallback;
+            }
+        }
         if (!Files.exists(localPath))
-            throw new ProjectLoadException(ErrorType.FILE_NOT_FOUND, "Path not found: " + localPath);
+            throw new ProjectLoadException(ErrorType.FILE_NOT_FOUND,
+                    "Path not found: " + localPath + " (source: " + source + ")");
 
         if (Files.isRegularFile(localPath) && isArchiveFile(localPath)) {
             return extractArchive(localPath);
