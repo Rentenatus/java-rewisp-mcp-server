@@ -76,7 +76,9 @@ public class FindReferencesTool extends BaseReadTool {
             "className", Map.of("type", "string", "description", "Fully qualified class name of the target (nested: a.Outer.Inner)"),
             "memberName", Map.of("type", "string", "description", "Optional: method, field name, or '<init>' for constructor"),
             "memberKind", Map.of("type", "string", "description", "Optional: 'method', 'field', 'type', or 'constructor' (default: all)"),
-            "parameterTypes", Map.of("type", "string", "description", "Optional: comma-separated parameter types to select one overload, e.g. 'String,int' (empty string = no parameters)")
+            "parameterTypes", Map.of("type", "string", "description", "Optional: comma-separated parameter types to select one overload, e.g. 'String,int' (empty string = no parameters)"),
+            "limit", Map.of("type", "integer", "description", "Optional: page size (default 100, max 1000); response carries searchId + 'next' hint while hasMore=true"),
+            "offset", Map.of("type", "integer", "description", "Optional: start offset into the references (default 0)")
         );
     }
 /**
@@ -102,13 +104,17 @@ public class FindReferencesTool extends BaseReadTool {
             String joined = String.valueOf(rawParams).trim();
             parameterTypes = joined.isEmpty() ? List.of() : Arrays.stream(joined.split(",")).map(String::trim).toList();
         }
-        var result = driver.findReferences(name, className, memberName, memberKind, parameterTypes);
-        ToolCallGuard.noteProject(result.project());
-        var refs = result.references();
+        Integer limit = readIntArg(request, "limit");
+        Integer offset = readIntArg(request, "offset");
+        var page = driver.findReferencesPaged(name, className, memberName, memberKind, parameterTypes, limit, offset);
+        ToolCallGuard.noteProject(page.project());
+        var refs = page.items();
 
         StringBuilder sb = new StringBuilder();
         String title = memberName != null ? className + "." + memberName : className;
-        sb.append("# References to `").append(title).append("`\n\n");
+        sb.append("# References to `").append(title).append("` (offset ").append(page.offset())
+          .append(", limit ").append(page.limit()).append(", total ").append(page.total())
+          .append(page.hasMore() ? ", hasMore=true" : ", hasMore=false").append(")\n\n");
 
         if (refs.isEmpty()) {
             sb.append("_No references found._");
@@ -125,7 +131,21 @@ public class FindReferencesTool extends BaseReadTool {
             sb.append("- `").append(r.location()).append("` in `").append(r.owner()).append("` — ")
                     .append(r.description()).append("\n");
         }
-        sb.append("\n**Total references:** ").append(refs.size())
-                .append(" in ").append(result.fileCount()).append(" file(s)");
+        sb.append("\n**Total references:** ").append(page.total()).append(" (showing ")
+                .append(refs.size()).append(")");
+        if (page.next() != null) {
+            sb.append("\n\n> ").append(page.next());
+        }
         return ok(sb);
-    }}
+    }
+
+    private static Integer readIntArg(CallToolRequest request, String key) {
+        Object raw = request.arguments() == null ? null : request.arguments().get(key);
+        if (raw == null || String.valueOf(raw).isBlank()) return null;
+        try {
+            return Integer.valueOf(String.valueOf(raw).trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(key + " must be an integer");
+        }
+    }
+}

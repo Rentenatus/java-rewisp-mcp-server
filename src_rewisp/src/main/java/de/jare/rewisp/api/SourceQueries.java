@@ -86,6 +86,22 @@ final class SourceQueries {
      */
     static SearchResult searchSource(ProjectManager manager, ProjectEntry entry, String project,
             List<String> queries, boolean caseSensitive, int maxResults, String pathGlob, boolean wholeWord) {
+        Windowed w = searchSourceWindowed(manager, entry, project, queries, caseSensitive,
+                0, Math.max(1, maxResults), pathGlob, wholeWord);
+        return new SearchResult(entry.name(), w.hits(), w.occurrences(), w.matchingLines(), w.files());
+    }
+
+    /** Counts plus only the hit lines in {@code [from,to)} — basis for paged search_source. */
+    record Windowed(List<SearchHit> hits, int totalHitLines, int occurrences, int matchingLines, int files) {
+    }
+
+    /**
+     * Runs the literal search over the whole snapshot (counts stay exact) but collects only the
+     * hit lines whose global index lies in {@code [from,to)} — enables offset/limit paging and
+     * stateless replay of search sessions without holding the full hit list.
+     */
+    static Windowed searchSourceWindowed(ProjectManager manager, ProjectEntry entry, String project,
+            List<String> queries, boolean caseSensitive, int from, int to, String pathGlob, boolean wholeWord) {
         if (queries == null || queries.isEmpty() || queries.stream().allMatch(q -> q == null || q.isBlank())) {
             throw new RewispException(ErrorType.DOMAIN_ERROR, "query cannot be empty");
         }
@@ -95,7 +111,6 @@ final class SourceQueries {
                 .toList();
         java.util.function.Predicate<String> pathFilter = pathGlobPredicate(pathGlob);
         ProjectSnapshot snapshot = snapshot(manager, entry, project);
-        int limit = Math.max(1, maxResults);
         int occurrences = 0;
         int matchingLines = 0;
         int files = 0;
@@ -118,15 +133,15 @@ final class SourceQueries {
                 }
                 if (count == 0) continue;
                 occurrences += count;
-                matchingLines++;
+                int hitIndex = matchingLines++;
                 fileHit = true;
-                if (hits.size() < limit) {
+                if (hitIndex >= from && hitIndex < to) {
                     hits.add(new SearchHit(rel, i + 1, fileLines[i].strip()));
                 }
             }
             if (fileHit) files++;
         }
-        return new SearchResult(entry.name(), hits, occurrences, matchingLines, files);
+        return new Windowed(hits, matchingLines, occurrences, matchingLines, files);
     }
 
     private static int countOccurrences(String text, String needle) {

@@ -86,6 +86,13 @@ public class ProjectManager {
 
     private final ProjectRegistry registry = new ProjectRegistry();
     private final RewriteStateService rewriteState = new RewriteStateService();
+    /** Gemeinsame Search-Session-Registry (Pagination, search_next) — eine Instanz pro Manager. */
+    private final de.jare.rewisp.search.SearchSessions searchSessions = new de.jare.rewisp.search.SearchSessions();
+
+    /** Shared search-session registry (all drivers of this manager see the same sessions). */
+    public de.jare.rewisp.search.SearchSessions searchSessions() {
+        return searchSessions;
+    }
     private final SpoonModelService spoonModels = new SpoonModelService(registry, rewriteState);
     private final BuildContextService buildContexts = new BuildContextService();
 

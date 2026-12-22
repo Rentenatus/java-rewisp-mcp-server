@@ -292,6 +292,37 @@ public interface RewispDriver {
     SearchResult searchSource(String project, List<String> queries, boolean caseSensitive, int maxResults);
 
     /**
+     * Paged variant of {@link #searchSource(String, List, boolean, int)} with the uniform search
+     * envelope (searchId/offset/limit/total/hasMore/next) — see
+     * {@code docs/KONZEPT-search-pagination.md}. {@code limit} default 100, max 1000.
+     */
+    de.jare.rewisp.search.SearchSessions.Page<SearchHit> searchSourcePaged(String project,
+            List<String> queries, boolean caseSensitive, Integer limit, Integer offset,
+            String pathGlob, boolean wholeWord);
+
+    /** Paged variant of {@link #findReferences}. */
+    de.jare.rewisp.search.SearchSessions.Page<Reference> findReferencesPaged(String project,
+            String className, String memberName, String memberKind, List<String> parameterTypes,
+            Integer limit, Integer offset);
+
+    /** Paged variant of {@link #listClasses}. */
+    de.jare.rewisp.search.SearchSessions.Page<TypeSummary> listClassesPaged(String project,
+            String packageFilter, boolean recursive, boolean includeNested, Integer limit, Integer offset);
+
+    /**
+     * Continues a paginated search: replays the stored parameters deterministically at the
+     * session's next offset and returns the next page. Throws {@code SEARCH_SESSION_NOT_FOUND} /
+     * {@code SEARCH_SESSION_STALE} (project changed since creation — re-run the original search).
+     */
+    de.jare.rewisp.search.SearchSessions.Page<?> searchNext(String searchId, Integer limit);
+
+    /** Active search sessions of a project (for {@code search_list}). */
+    List<de.jare.rewisp.search.SearchSessions.SessionInfo> searchList(String project);
+
+    /** Discards a search session ({@code search_close}). */
+    boolean searchClose(String searchId);
+
+    /**
      * Like {@link #searchSource(String, List, boolean, int)}, additionally with a glob filter on the
      * project-relative path ({@code pathGlob}, e.g. {@code src/main/&#42;&#42;} or {@code &#42;&#42;/*Test.java};
      * a pattern without {@code /} matches the file name only) and optional whole-word matching

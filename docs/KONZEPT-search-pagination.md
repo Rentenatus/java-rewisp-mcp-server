@@ -1,6 +1,6 @@
 # Konzept: Limits + Search-Sessions (Weitersuchen per `search_next`)
 
-- **Status:** Konzept (2026-12-22) — noch nicht umgesetzt
+- **Status:** ✅ umgesetzt 2026-12-22 (Commit siehe git log): `SearchSessions` (Registry im ProjectManager, stateless replay, rootHash-basierter Stale-Check), Envelope `Page{searchId,kind,project,offset,limit,total,hasMore,next,items,stats}`, Tools `search_next`/`search_list`/`search_close`; paginiert: `search_source` (windowed, Zähler exakt), `find_references`, `list_classes`. Tests: `SearchPaginationTest` 7/7.
 - **Motivation:** Bei großen Projekten sind Suchergebnisse (search_source, find_references, list_classes) schnell zu groß für eine Antwort. Agenten brauchen ein verlässliches „next page“ (`next limit=n`), ohne die Suche neu tippen zu müssen.
 
 ## 1. Ist-Zustand

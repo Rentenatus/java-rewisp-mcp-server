@@ -458,6 +458,119 @@ public class DefaultRewispDriver implements RewispDriver {
                 pathGlob, wholeWord);
     }
 
+    // ==================== paged search + sessions (docs/KONZEPT-search-pagination.md) ====================
+
+    private de.jare.rewisp.search.SearchSessions searchSessions() {
+        return manager.searchSessions();
+    }
+
+    private String snapshotKeyOf(ProjectEntry entry) {
+        try {
+            var snap = manager.effectiveSnapshot(entry);
+            return de.jare.rewisp.search.SearchSessions.snapshotKey(snap == null ? null : snap.id());
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    @Override
+    public de.jare.rewisp.search.SearchSessions.Page<SearchHit> searchSourcePaged(String project,
+            List<String> queries, boolean caseSensitive, Integer limit, Integer offset,
+            String pathGlob, boolean wholeWord) {
+        ProjectEntry entry = readEntry(project);
+        int lim = de.jare.rewisp.search.SearchSessions.normalizeLimit(limit);
+        int off = Math.max(0, offset == null ? 0 : offset);
+        String snapKey = snapshotKeyOf(entry);
+        var w = SourceQueries.searchSourceWindowed(manager, entry, entry.name(), queries, caseSensitive,
+                off, off + lim, pathGlob, wholeWord);
+        Map<String, Object> params = de.jare.rewisp.search.SearchSessions.params(
+                "queries", List.copyOf(queries), "caseSensitive", caseSensitive,
+                "pathGlob", pathGlob, "wholeWord", wholeWord);
+        return searchSessions().envelope(entry.name(), de.jare.rewisp.search.SearchSessions.Kind.SEARCH_SOURCE,
+                params, snapKey, off, lim, w.matchingLines(), w.hits(),
+                Map.of("occurrences", w.occurrences(), "files", w.files()));
+    }
+
+    @Override
+    public de.jare.rewisp.search.SearchSessions.Page<Reference> findReferencesPaged(String project,
+            String className, String memberName, String memberKind, List<String> parameterTypes,
+            Integer limit, Integer offset) {
+        ProjectEntry entry = readEntry(project);
+        int lim = de.jare.rewisp.search.SearchSessions.normalizeLimit(limit);
+        int off = Math.max(0, offset == null ? 0 : offset);
+        String snapKey = snapshotKeyOf(entry);
+        List<Reference> all = findReferences(project, className, memberName, memberKind, parameterTypes)
+                .references().stream()
+                .sorted(Comparator.comparing(Reference::file).thenComparing(Reference::location))
+                .toList();
+        int total = all.size();
+        int to = Math.min(total, off + lim);
+        Map<String, Object> params = de.jare.rewisp.search.SearchSessions.params(
+                "className", className, "memberName", memberName, "memberKind", memberKind,
+                "parameterTypes", parameterTypes == null ? List.of() : List.copyOf(parameterTypes));
+        return searchSessions().envelope(entry.name(), de.jare.rewisp.search.SearchSessions.Kind.FIND_REFERENCES,
+                params, snapKey, off, lim, total, all.subList(Math.min(off, total), to));
+    }
+
+    @Override
+    public de.jare.rewisp.search.SearchSessions.Page<TypeSummary> listClassesPaged(String project,
+            String packageFilter, boolean recursive, boolean includeNested, Integer limit, Integer offset) {
+        ProjectEntry entry = readEntry(project);
+        int lim = de.jare.rewisp.search.SearchSessions.normalizeLimit(limit);
+        int off = Math.max(0, offset == null ? 0 : offset);
+        String snapKey = snapshotKeyOf(entry);
+        List<TypeSummary> all = listClasses(project, packageFilter, recursive, includeNested);
+        int total = all.size();
+        int to = Math.min(total, off + lim);
+        Map<String, Object> params = de.jare.rewisp.search.SearchSessions.params(
+                "packageFilter", packageFilter, "recursive", recursive, "includeNested", includeNested);
+        return searchSessions().envelope(entry.name(), de.jare.rewisp.search.SearchSessions.Kind.LIST_CLASSES,
+                params, snapKey, off, lim, total, all.subList(Math.min(off, total), to));
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public de.jare.rewisp.search.SearchSessions.Page<?> searchNext(String searchId, Integer limit) {
+        ProjectLock.lock();
+        try {
+            var raw = searchSessions().findRaw(searchId);
+            if (raw == null) {
+                throw new RewispException(ErrorType.SEARCH_SESSION_NOT_FOUND,
+                        "Unknown or expired search session '" + searchId + "'. Re-run the original search.",
+                        Map.of("searchId", searchId));
+            }
+            ProjectEntry entry = readEntry(raw.project());
+            String snapKey = snapshotKeyOf(entry);
+            var s = searchSessions().require(searchId, snapKey);
+            int lim = limit == null ? s.limit() : de.jare.rewisp.search.SearchSessions.normalizeLimit(limit);
+            int off = s.nextOffset();
+            Map<String, Object> p = s.params();
+            return switch (s.kind()) {
+                case SEARCH_SOURCE -> searchSourcePaged(raw.project(),
+                        (List<String>) p.get("queries"), (Boolean) p.get("caseSensitive"),
+                        lim, off, (String) p.get("pathGlob"), (Boolean) p.get("wholeWord"));
+                case FIND_REFERENCES -> findReferencesPaged(raw.project(), (String) p.get("className"),
+                        (String) p.get("memberName"), (String) p.get("memberKind"),
+                        (List<String>) p.get("parameterTypes"), lim, off);
+                case LIST_CLASSES -> listClassesPaged(raw.project(), (String) p.get("packageFilter"),
+                        (Boolean) p.get("recursive"), (Boolean) p.get("includeNested"), lim, off);
+            };
+        } finally {
+            ProjectLock.unlock();
+        }
+    }
+
+    @Override
+    public List<de.jare.rewisp.search.SearchSessions.SessionInfo> searchList(String project) {
+        ProjectEntry entry = readEntry(project);
+        return searchSessions().list(entry.name(), snapshotKeyOf(entry));
+    }
+
+    @Override
+    public boolean searchClose(String searchId) {
+        return searchSessions().close(searchId);
+    }
+
     @Override
     public FileContent fileContent(String project, String className, Integer startLine, Integer endLine) {
         if ((startLine != null && startLine < 1) || (endLine != null && endLine < 1)

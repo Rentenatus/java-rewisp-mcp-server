@@ -312,6 +312,10 @@ public class JavaMcpServer {
                 new GetElementPositionTool(projectManager).build(),
                 new SearchSourceTool(projectManager).build(),
                 new FindReferencesTool(projectManager).build(),
+                // --- Search-Sessions / Pagination (search_next, search_list, search_close) ---
+                new de.jare.rewisp.tools.search.SearchNextTool(projectManager).build(),
+                new de.jare.rewisp.tools.search.SearchListTool(projectManager).build(),
+                new de.jare.rewisp.tools.search.SearchCloseTool(projectManager).build(),
                 new FindImplementationsTool(projectManager).build(),
                 new GetTypeHierarchyTool(projectManager).build(),
                 // --- REWRITE-Edits (alle über OpenRewrite + EditManager) ---

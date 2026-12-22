@@ -49,7 +49,7 @@ Static review of the entire code: ≈ 125 independent bugs, ≈ 50 dead-code fin
 
 ### Search pagination / sessions
 
-Concept: [`KONZEPT-search-pagination.md`](KONZEPT-search-pagination.md) — every search tool (search_source, find_references, list_classes) gets `limit`/`offset` plus a uniform envelope (`searchId`, `total`, `hasMore`) and a `search_next(searchId, limit)` continuation tool backed by a stateless-replay session registry (snapshot-id-checked, stale-safe). Status: ⬜ Konzept 2026-12-22, Umsetzung offen.
+Concept: [`KONZEPT-search-pagination.md`](KONZEPT-search-pagination.md) — every search tool (search_source, find_references, list_classes) gets `limit`/`offset` plus a uniform envelope (`searchId`, `total`, `hasMore`, `next` hint) and a `search_next(searchId, limit)` continuation tool backed by a stateless-replay session registry (rootHash-checked, stale-safe). Status: ✅ done 2026-12-22 (SearchPaginationTest 7/7).
 
 ### Analysis features
 

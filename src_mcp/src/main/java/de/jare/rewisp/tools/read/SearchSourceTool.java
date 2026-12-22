@@ -79,7 +79,12 @@ public class SearchSourceTool extends BaseReadTool {
                 + "A pattern without '/' matches the file name only ('*.java'). Default: all files."),
             "wholeWord", Map.of("type", "boolean", "description",
                 "Optional: only count occurrences at identifier boundaries (default false) — 'getValue' then "
-                + "does not match 'getValueOrDefault'.")
+                + "does not match 'getValueOrDefault'."),
+            "limit", Map.of("type", "integer", "description",
+                "Optional: page size (default 100, max 1000). Overrides maxResults. When results remain, "
+                + "the response contains a searchId and a ready-to-use 'next' hint for search_next."),
+            "offset", Map.of("type", "integer", "description",
+                "Optional: start offset into the matching lines (default 0).")
         );
     }
 /**
@@ -90,6 +95,16 @@ public class SearchSourceTool extends BaseReadTool {
 /**
  * Handles the {@code search_source} tool invocation and returns the result.
  */
+    private static Integer readIntArg(CallToolRequest request, String key) {
+        Object raw = request.arguments() == null ? null : request.arguments().get(key);
+        if (raw == null || String.valueOf(raw).isBlank()) return null;
+        try {
+            return Integer.valueOf(String.valueOf(raw).trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(key + " must be an integer");
+        }
+    }
+
     @Override
     public CallToolResult doHandle(McpSyncServerExchange exchange, CallToolRequest request) {
         String name = arg(request, "name");
@@ -116,26 +131,38 @@ public class SearchSourceTool extends BaseReadTool {
         }
         String pathGlob = arg(request, "pathGlob");
         boolean wholeWord = boolArg(request, "wholeWord");
-        var result = (queries == null || queries.isEmpty())
-                ? driver.searchSource(name, java.util.List.of(query), caseSensitive, maxResults, pathGlob, wholeWord)
-                : driver.searchSource(name, queries, caseSensitive, maxResults, pathGlob, wholeWord);
-        ToolCallGuard.noteProject(result.project());
+        Integer limit = readIntArg(request, "limit");
+        Integer offset = readIntArg(request, "offset");
+        // limit hat Vorrang vor maxResults (Alias); Default siehe SearchSessions.DEFAULT_LIMIT
+        Integer effLimit = limit != null ? limit : (maxResults != DEFAULT_MAX_RESULTS ? maxResults : null);
+        var queriesList = (queries == null || queries.isEmpty()) ? java.util.List.of(query) : queries;
+        var page = driver.searchSourcePaged(name, queriesList, caseSensitive, effLimit, offset, pathGlob, wholeWord);
+        ToolCallGuard.noteProject(page.project());
 
         StringBuilder sb = new StringBuilder();
-        sb.append("# Search Results for `").append(displayQuery).append("` in ").append(result.project()).append("\n\n");
-        for (var hit : result.hits()) {
+        sb.append("# Search Results for `").append(displayQuery).append("` in ").append(page.project()).append("\n\n");
+        for (var hit : page.items()) {
             sb.append("- `").append(hit.file()).append(":").append(hit.line()).append("`  ").append(hit.text()).append("\n");
         }
 
-        if (result.occurrences() == 0) {
+        if (page.total() == 0) {
             sb.append("_No results found._");
         } else {
-            if (result.matchingLines() > result.hits().size()) {
-                sb.append("\n_Output limited to ").append(result.hits().size()).append(" of ").append(result.matchingLines())
-                  .append(" matching lines (maxResults)._\n");
+            if (page.hasMore()) {
+                sb.append("\n_Output limited to ").append(page.items().size()).append(" of ").append(page.total())
+                  .append(" matching lines (limit=").append(page.limit()).append(")._\n");
             }
-            sb.append("\n**Total matches:** ").append(result.occurrences())
-              .append(" in ").append(result.matchingLines()).append(" line(s) of ").append(result.files()).append(" file(s)");
+            Object occ = page.stats().get("occurrences");
+            Object files = page.stats().get("files");
+            sb.append("\n**Total matches:** ").append(occ != null ? occ : page.total())
+              .append(" in ").append(page.total()).append(" line(s)");
+            if (files != null) sb.append(" of ").append(files).append(" file(s)");
+            if (page.hasMore()) {
+                sb.append("  (offset ").append(page.offset()).append(", limit ").append(page.limit()).append(")");
+            }
+            if (page.next() != null) {
+                sb.append("\n\n> ").append(page.next());
+            }
         }
 
         // N48: Staleness-Hinweis, wenn der Snapshot bei diesem Aufruf von der Platte refresht wurde
