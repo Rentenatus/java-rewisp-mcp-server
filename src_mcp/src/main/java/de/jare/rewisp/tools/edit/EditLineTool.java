@@ -72,7 +72,9 @@ public class EditLineTool extends BaseEditTool {
             "lineNumber", Map.of("type", "integer", "description", "1-indexed line number to replace"),
             "newContent", Map.of("type", "string", "description", "New content for the line (without line ending)"),
             "expectedFingerprint", Map.of("type", "string", "description", "Optional: fingerprint for optimistic locking"),
-            "dryRun", Map.of("type", "boolean", "description", "If true, only preview the changes - no files are written")
+            "dryRun", Map.of("type", "boolean", "description", "If true, only preview the changes - no files are written"),
+            "validate", Map.of("type", "boolean", "description", "If true (default), reject the edit when the resulting .java file would not parse "
+                    + "(N128). Set false to write anyway.")
         );
     }
     @Override protected List<String> toolRequired() { return req("name", "file", "lineNumber", "newContent"); }
@@ -86,9 +88,11 @@ public class EditLineTool extends BaseEditTool {
             return domainError(ErrorType.DOMAIN_ERROR, "lineNumber must be an integer");
         }
 
+        Object validateRaw = request.arguments() == null ? null : request.arguments().get("validate");
+        boolean validate = validateRaw == null || Boolean.parseBoolean(String.valueOf(validateRaw));
         var result = driver.editLine(new RewispDriver.EditLineRequest(arg(request, "name"), arg(request, "file"),
                 lineNumber, arg(request, "newContent"), arg(request, "expectedFingerprint"),
-                boolArg(request, "dryRun")));
+                boolArg(request, "dryRun"), validate));
         ToolCallGuard.noteProject(result.project());
 
         // DRY RUN: nichts schreiben, nur Vorschau der Zeilenänderung

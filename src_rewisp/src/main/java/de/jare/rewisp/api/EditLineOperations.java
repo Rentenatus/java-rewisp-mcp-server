@@ -10,6 +10,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 
+import de.jare.javaparser.lite.JavaLiteParserService;
+import de.jare.javaparser.lite.merge.LiteNorm;
 import de.jare.rewisp.ProjectManager;
 import de.jare.rewisp.api.RewispDriver.EditLineRequest;
 import de.jare.rewisp.api.RewispDriver.EditLineResult;
@@ -135,13 +137,27 @@ final class EditLineOperations {
         String oldLine = lines[lineNumber - 1];
         lines[lineNumber - 1] = normalizedNewContent;
 
+        String newFileContent = String.join("\n", lines);
+
+        // N128: Guard — ein edit_line, der die Datei syntaktisch kaputt macht, wird abgelehnt
+        // (Default validate=true; validate=false schreibt trotzdem)
+        if (request.validate() && file != null && file.toString().endsWith(".java")) {
+            var unit = JavaLiteParserService.parse(newFileContent);
+            if (LiteNorm.hasErrors(unit)) {
+                String firstErr = unit.getErrors().isEmpty() ? "parse error"
+                        : unit.getErrors().get(0).getMessage();
+                throw new RewispException(ErrorType.DOMAIN_ERROR,
+                        "edit_line would produce unparseable Java in " + filePath + " (line " + lineNumber + "): "
+                                + firstErr + " — nothing written. Fix the line, or pass validate=false to write anyway.",
+                        ctx("file", filePath, "lineNumber", lineNumber));
+            }
+        }
+
         // DRY RUN: nichts schreiben, nur Vorschau der Zeilenänderung
         if (request.dryRun()) {
             return new EditLineResult(entry.name(), true, file, lineNumber, oldLine, normalizedNewContent,
                     entry.modulesDetected(), entry.modulesLoaded());
         }
-
-        String newFileContent = String.join("\n", lines);
 
         // Write via EditManager (preserves line ending, validates fingerprint)
         ProjectEntry updated = editManager.writeFile(entry, file, newFileContent, request.expectedFingerprint());

@@ -753,7 +753,12 @@ public interface RewispDriver {
      * @param expectedFingerprint optional, for optimistic locking
      */
     record EditLineRequest(String project, String file, int lineNumber, String newContent,
-            String expectedFingerprint, boolean dryRun) { }
+            String expectedFingerprint, boolean dryRun, boolean validate) {
+        public EditLineRequest(String project, String file, int lineNumber, String newContent,
+                String expectedFingerprint, boolean dryRun) {
+            this(project, file, lineNumber, newContent, expectedFingerprint, dryRun, true);
+        }
+    }
 
     /**
      * Result of {@link #editLine}. {@code oldLine}/{@code newLine} are the line before and after the change
