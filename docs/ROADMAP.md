@@ -47,6 +47,10 @@ Static review of the entire code: ≈ 125 independent bugs, ≈ 50 dead-code fin
 
 ## Technical improvements
 
+### Search pagination / sessions
+
+Concept: [`KONZEPT-search-pagination.md`](KONZEPT-search-pagination.md) — every search tool (search_source, find_references, list_classes) gets `limit`/`offset` plus a uniform envelope (`searchId`, `total`, `hasMore`) and a `search_next(searchId, limit)` continuation tool backed by a stateless-replay session registry (snapshot-id-checked, stale-safe). Status: ⬜ Konzept 2026-12-22, Umsetzung offen.
+
 ### Analysis features
 
 The tools `find_unused_code`, `find_unreachable_code`, `find_deprecated_usages` existed as code but were not registered, untested and buggy (among others an endless loop on cycles in the call graph). Recommendation (D1): delete and, if needed, rebuild with a correct call graph (constructors, overrides, method references, entry points). The earlier reference to "Java Lens equivalents" is obsolete.
