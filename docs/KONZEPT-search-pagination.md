@@ -18,11 +18,14 @@
 
 ```
 search_source(name, query="getValue", limit=100)
-  → { searchId: "s-…", offset: 0, limit: 100, total: 537, hasMore: true, hits: […] }
+  → { searchId: "s-…", offset: 0, limit: 100, total: 537, hasMore: true, hits: […],
+      "next": "for the next 100 hits call search_next(\"s-…\", 100)" }
 search_next(searchId="s-…", limit=100)
-  → { offset: 100, limit: 100, total: 537, hasMore: true, hits: […] }
+  → { offset: 100, limit: 100, total: 537, hasMore: true, hits: […],
+      "next": "for the next 100 hits call search_next(\"s-…\", 100)" }
 search_next(searchId="s-…")            // limit aus der Session uebernommen
-  → { offset: 200, …, hasMore: false, hits: […537 total] }
+  → { offset: 200, …, hasMore: false, hits: […],
+      "next": null }                   // hasMore=false -> kein next-Hinweis
 ```
 
 - `total` bleibt immer exakt (Volltreffer-Zahl), nur die Liste wird geslict.
@@ -54,8 +57,13 @@ session = { id: UUID, project, kind, params (normalized), snapshotId, offset (ne
 Alle betroffenen Tools liefern zusätzlich:
 
 ```
-searchId (string|null), offset (int), limit (int), total (int), hasMore (boolean)
+searchId (string|null), offset (int), limit (int), total (int), hasMore (boolean),
+next (string|null)   // kopierfertiger Folgeaufruf, z.B.
+                     // "for the next 100 hits call search_next(\"s-9f2c…\", 100)"
+                     // null wenn hasMore=false oder keine Session existiert
 ```
+
+Der `next`-Hinweis steht sowohl im strukturierten Ergebnis als auch im gerenderten Text der Tool-Antwort (letzte Zeile), damit der Agent ihn 1:1 übernehmen kann. Bei `SEARCH_SESSION_STALE` lautet der Hinweis: „session stale (project changed since creation) — re-run the original search_source/find_references/list_classes call“.
 
 - `limit` default **100**, hard max **1000** (`SEARCH_LIMIT_EXCEEDED` darüber), `limit<=0` → default.
 - `offset` optional beim initialen Aufruf (default 0) — damit kann ein Agent auch ohne Session slicen.
@@ -91,7 +99,7 @@ searchId (string|null), offset (int), limit (int), total (int), hasMore (boolean
 2. `search_source`: limit/offset + Session; `search_next`/`search_list`/`search_close` als Tools registrieren
 3. `find_references`, `list_classes` um Slice erweitern
 4. json-Seite: Envelope angleichen (jce/jc-seitig, nur Doku hier)
-5. Doku: API-REFERENCE + Tool-Beschreibungen; Agent-Workflow in UMSTELLUNGSKONZEPT ergänzen („bei hasMore=true → search_next rufen, bis hasMore=false")
+5. Doku: API-REFERENCE + Tool-Beschreibungen; Agent-Workflow in UMSTELLUNGSKONZEPT ergänzen („bei hasMore=true → den `next`-Hinweis aus der Antwort ausführen (search_next), bis hasMore=false“)
 
 ## 6. Tests (pro Schritt)
 - Slice-Grenzen: total=limit, total=limit+1, offset=total, leere Ergebnismenge
@@ -99,4 +107,5 @@ searchId (string|null), offset (int), limit (int), total (int), hasMore (boolean
 - Edit nach Session-Erstellung → `SEARCH_SESSION_STALE`; reload → stale; close → not found
 - limit=0/negativ → default; limit>1000 → Fehler
 - search_list zeigt Sessions; search_close räumt auf; TTL-Ablauf
+- `next`-Hinweis: präsent bei hasMore=true (mit konkretem searchId+limit), null bei hasMore=false; stale-Hinweis bei SEARCH_SESSION_STALE
 - Regression: bestehende search_source-Tests (maxResults-Verhalten wird zu limit/offset migriert, maxResults bleibt als Alias)
