@@ -104,4 +104,35 @@ class SearchSourceToolTest {
     void noHitsAreReported() {
         assertTrue(search("query", "absent-text").contains("_No results found._"));
     }
+
+    @Test
+    void pathGlobLimitsTheSearchedFiles() throws Exception {
+        Path testFile = tempDir.resolve("src/p/ATest.java");
+        Files.writeString(testFile, "package p;\n\nclass ATest { void t() { /* needle */ } }\n");
+        mgr.reload(entry.name());
+
+        // name-only pattern matches the file name in any directory
+        String testsOnly = search("query", "needle", "pathGlob", "*Test.java");
+        assertTrue(testsOnly.contains("p/ATest.java:3"), testsOnly);
+        assertFalse(testsOnly.contains("p/A.java"), testsOnly);
+
+        // path pattern with directory part
+        String allJava = search("query", "needle", "pathGlob", "**/*.java");
+        assertTrue(allJava.contains("p/ATest.java:3"), allJava);
+        assertTrue(allJava.contains("p/A.java:2"), allJava);
+
+        String noMatch = search("query", "needle", "pathGlob", "src/other/**");
+        assertTrue(noMatch.contains("_No results found._"), noMatch);
+    }
+
+    @Test
+    void wholeWordIgnoresLongerIdentifiers() {
+        // Setup-Fixture allein: 7 Treffer gesamt (ohne wholeWord)
+        String plain = search("query", "needle");
+        assertTrue(plain.contains("**Total matches:** 7"), plain);
+        // mit wholeWord: needleField (Zeile 5) zaehlt nicht mehr -> Zeile 5: 2 statt 3, gesamt: 6
+        String ww = search("query", "needle", "wholeWord", "true");
+        assertTrue(ww.contains("**Total matches:** 6"), ww);
+        assertTrue(ww.contains("p/A.java:5"), ww); // die Literale zaehlen weiterhin
+    }
 }

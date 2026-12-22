@@ -62,7 +62,7 @@ public class SearchSourceTool extends BaseReadTool {
 /**
  * Returns the description of this tool.
  */
-    @Override protected String toolDescription() { return "[SPOON] Searches the source text of all files of a loaded Java project (code, comments, annotations, fields, constructors, nested types) and reports file:line for each matching line plus the total number of occurrences."; }
+    @Override protected String toolDescription() { return "[SPOON] Searches the source text of all files of a loaded Java project (code, comments, annotations, fields, constructors, nested types) and reports file:line for each matching line plus the total number of occurrences. Plain text only (never regex); optional pathGlob (e.g. 'src/main/**', '**/*Test.java') limits the files, wholeWord=true counts only identifier-boundary matches."; }
 /**
  * Returns the input schema properties for this tool.
  */
@@ -73,7 +73,13 @@ public class SearchSourceTool extends BaseReadTool {
             "queries", Map.of("type", "array", "items", Map.of("type", "string"),
                     "description", "Optional: several plain-text terms at once (merged results; literal, not regex — e.g. [\"TODO\", \"FIXME\"])"),
             "caseSensitive", Map.of("type", "boolean", "description", "Optional: case-sensitive search (default false)"),
-            "maxResults", Map.of("type", "integer", "description", "Optional: maximum number of matching lines to list (default " + DEFAULT_MAX_RESULTS + "); counts stay exact")
+            "maxResults", Map.of("type", "integer", "description", "Optional: maximum number of matching lines to list (default " + DEFAULT_MAX_RESULTS + "); counts stay exact"),
+            "pathGlob", Map.of("type", "string", "description",
+                "Optional: glob filter on the project-relative path, e.g. 'src/main/**' or '**/*Test.java'. "
+                + "A pattern without '/' matches the file name only ('*.java'). Default: all files."),
+            "wholeWord", Map.of("type", "boolean", "description",
+                "Optional: only count occurrences at identifier boundaries (default false) — 'getValue' then "
+                + "does not match 'getValueOrDefault'.")
         );
     }
 /**
@@ -108,9 +114,11 @@ public class SearchSourceTool extends BaseReadTool {
                 throw new IllegalArgumentException("maxResults must be an integer");
             }
         }
+        String pathGlob = arg(request, "pathGlob");
+        boolean wholeWord = boolArg(request, "wholeWord");
         var result = (queries == null || queries.isEmpty())
-                ? driver.searchSource(name, query, caseSensitive, maxResults)
-                : driver.searchSource(name, queries, caseSensitive, maxResults);
+                ? driver.searchSource(name, java.util.List.of(query), caseSensitive, maxResults, pathGlob, wholeWord)
+                : driver.searchSource(name, queries, caseSensitive, maxResults, pathGlob, wholeWord);
         ToolCallGuard.noteProject(result.project());
 
         StringBuilder sb = new StringBuilder();

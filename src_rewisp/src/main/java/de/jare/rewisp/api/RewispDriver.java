@@ -292,6 +292,15 @@ public interface RewispDriver {
     SearchResult searchSource(String project, List<String> queries, boolean caseSensitive, int maxResults);
 
     /**
+     * Like {@link #searchSource(String, List, boolean, int)}, additionally with a glob filter on the
+     * project-relative path ({@code pathGlob}, e.g. {@code src/main/&#42;&#42;} or {@code &#42;&#42;/*Test.java};
+     * a pattern without {@code /} matches the file name only) and optional whole-word matching
+     * ({@code wholeWord}: occurrences at identifier boundaries only).
+     */
+    SearchResult searchSource(String project, List<String> queries, boolean caseSensitive, int maxResults,
+            String pathGlob, boolean wholeWord);
+
+    /**
      * Source text of the file containing a type, incl. fingerprint (for the optimistic locking of
      * {@code edit_line}).
      *
