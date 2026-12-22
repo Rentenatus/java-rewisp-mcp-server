@@ -46,9 +46,23 @@ final class ProjectOperations {
 
     // ==================== reload ====================
 
+    /** Result of {@link #reload}: names of the newly loaded projects plus lenient-fallback warnings. */
+    record ReloadOutcome(List<String> reloaded, List<String> warnings) {
+    }
+
     /** Names of the newly loaded projects (in load order). */
     static List<String> reload(ProjectManager manager, String name, boolean expired) {
+        return reload(manager, name, expired, false).reloaded();
+    }
+
+    /**
+     * With {@code lenient=true} a project whose source no longer parses is reloaded leniently
+     * (previous model kept, text snapshot refreshed) and reported in {@link ReloadOutcome#warnings()}
+     * instead of failing the whole reload (N115).
+     */
+    static ReloadOutcome reload(ProjectManager manager, String name, boolean expired, boolean lenient) {
         List<String> reloaded = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
         if (expired) {
             try {
                 for (ProjectEntry e : manager.reloadExpired()) reloaded.add(e.name());
@@ -56,7 +70,7 @@ final class ProjectOperations {
                 if (name != null && !name.isBlank()) {
                     var existing = manager.find(name);
                     if (existing != null && !existing.expired() && !reloaded.contains(existing.name())) {
-                        reloaded.add(manager.reload(name).name());
+                        reloaded.add(manager.reload(name, lenient).name());
                     }
                 }
             } catch (ProjectLoadException e) {
@@ -68,12 +82,18 @@ final class ProjectOperations {
                         "Parameter 'name' is required when expired is false or not set.");
             }
             try {
-                reloaded.add(manager.reload(name).name());
+                ProjectEntry before = manager.find(name);
+                ProjectEntry after = manager.reload(name, lenient);
+                reloaded.add(after.name());
+                if (lenient && before != null && before.model() == after.model()) {
+                    warnings.add(after.name() + ": source does not parse — kept the previous model, "
+                            + "refreshed the text snapshot from disk (lenient reload)");
+                }
             } catch (ProjectLoadException e) {
                 throw new RewispException(ErrorType.DOMAIN_ERROR, "Reload failed: " + e.getMessage());
             }
         }
-        return reloaded;
+        return new ReloadOutcome(reloaded, warnings);
     }
 
     // ==================== project_metadata ====================

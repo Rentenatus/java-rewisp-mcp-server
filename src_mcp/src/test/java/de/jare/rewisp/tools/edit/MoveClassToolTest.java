@@ -37,9 +37,9 @@ class MoveClassToolTest {
         MoveClassTool tool = new MoveClassTool(projectManager, editManager, RewriteTestSupport.newEngine());
         
         String description = tool.toolDescription();
-        assertTrue(description.contains("REWRITE"));
+        assertTrue(description.contains("jsonCasted Lite Parser"));
         assertTrue(description.contains("Move a class"));
-        assertTrue(description.contains("OpenRewrite"));
+        assertTrue(description.contains("jsonCasted Lite Parser"));
     }
 
     @Test

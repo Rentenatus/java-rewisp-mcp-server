@@ -43,15 +43,15 @@ public class TransformProjectTool extends BaseEditTool {
 
     @Override protected String toolName() { return "transform_project"; }
     @Override protected String toolDescription() {
-        return "[REWRITE] Runs one OpenRewrite recipe project-wide (or limited to scopeFiles) and returns "
+        return "[jsonCasted Lite Parser] Runs one recipe of the lite catalog project-wide (or limited to scopeFiles) and returns "
                 + "the diff — the transformer for bulk mechanical refactorings that would otherwise need "
                 + "many single edits. Either recipeId + parameters (see list_recipes; unknown parameters "
                 + "are rejected) or an external declarative recipeYaml / recipeFile (resolved against the "
                 + "server classpath only; recipeFile only inside the project or ~/.rewisp/recipes). "
-                + "Optional 'pattern' parameter (OpenRewrite MethodMatcher syntax, e.g. "
+                + "Optional 'pattern' parameter (MethodMatcher-like signature syntax, e.g. "
                 + "'com.foo.Bar#write(..)') lets one recipe hit N matching methods. "
                 + "dryRun defaults to TRUE: nothing is written until you confirm. "
-                + "Applied via OpenRewrite (lossless printing — files are never re-formatted); "
+                + "Applied via the jsonCasted Lite Parser (byte-exact splices — files are never re-formatted); "
                 + "Spoon is not involved in edits.";
     }
     @Override protected Map<String, Object> toolProperties() {
@@ -64,10 +64,10 @@ public class TransformProjectTool extends BaseEditTool {
                 "Recipe parameters as a string map, e.g. {\"className\": \"p.A\", \"pattern\": \"p.A#write(..)\", "
                 + "\"newBody\": \"...\"}. Keys must be in the recipe's allowedParameters."),
             "recipeYaml", Map.of("type", "string", "description",
-                "Inline declarative OpenRewrite YAML (rewrite.yml format: type/name/displayName/recipeList). "
+                "Inline declarative YAML recipe (legacy rewrite.yml format). Not supported by the lite catalog — use recipeId + parameters instead. "
                 + "Resolved against the server classpath only. Alternative to recipeId."),
             "recipeFile", Map.of("type", "string", "description",
-                "Path to a declarative rewrite.yml — only inside the project directory or under "
+                "Path to a declarative YAML recipe — only inside the project directory or under "
                 + "~/.rewisp/recipes (otherwise SECURITY_ERROR). Alternative to recipeId/recipeYaml."),
             "recipeName", Map.of("type", "string", "description",
                 "When the YAML defines several recipes, the name of the one to run."),
@@ -100,7 +100,7 @@ public class TransformProjectTool extends BaseEditTool {
             return dryRunResult(result.preview(), result.dryRunSnapshot());
         }
         StringBuilder sb = new StringBuilder();
-        sb.append("Transform applied [OpenRewrite]: ").append(result.changedFiles()).append(" file(s) changed");
+        sb.append("Transform applied [lite]: ").append(result.changedFiles()).append(" file(s) changed");
         if (!result.preview().deletedFiles().isEmpty()) {
             sb.append(", ").append(result.preview().deletedFiles().size()).append(" deleted");
         }

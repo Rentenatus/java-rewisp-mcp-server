@@ -197,6 +197,41 @@ class AddFieldToolTest {
         mgr.remove(entry.name());
     }
 
+    /** N117: final-Feld ohne Initializer — default abgelehnt (mit Ctor-Hinweis), validate=false legt den Zwischenzustand an.
+     *  Maven-Layout noetig, damit der D2-Compile-Check "blank final" erkennt (RAW/noclasspath sieht das nicht). */
+    @Test
+    void finalFieldWithoutInitializer_rejectedWithCtorHint_unlessValidateFalse() throws Exception {
+        Path proj = tempDir.resolve("projf");
+        Path srcMain = proj.resolve("src/main/java");
+        Files.createDirectories(srcMain);
+        Files.writeString(proj.resolve("pom.xml"), "<project xmlns=\"http://maven.apache.org/POM/4.0.0\">"
+                + "<modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>tf</artifactId><version>1</version>"
+                + "<properties><maven.compiler.source>21</maven.compiler.source>"
+                + "<maven.compiler.target>21</maven.compiler.target></properties></project>");
+        Path file = srcMain.resolve("F.java");
+        Files.writeString(file, "class F {\n    F() {\n    }\n}\n");
+        ProjectEntry entry = mgr.load(proj.toString(), null, null, true, true);
+
+        CallToolResult rejected = addField.handle(null, fieldReq(
+                entry.name(), "F", "mode", "int", "private final", null));
+        assertTrue(rejected.isError(), "final ohne Initializer darf default nicht kompilieren: " + rejected.content());
+        String txt = rejected.content().toString();
+        assertTrue(txt.contains("EDIT_BREAKS_COMPILATION"), txt);
+        assertTrue(txt.contains("replace_method_body"), "Hinweis auf Ctor-Reparatur fehlt: " + txt);
+
+        Map<String, Object> args = new HashMap<>();
+        args.put("name", entry.name());
+        args.put("className", "F");
+        args.put("fieldName", "mode");
+        args.put("type", "int");
+        args.put("modifiers", "private final");
+        args.put("validate", false);
+        CallToolResult allowed = addField.handle(null, new CallToolRequest("add_field", args));
+        assertFalse(allowed.isError(), allowed.content().toString());
+        assertTrue(Files.readString(file).contains("private final int mode;"), Files.readString(file));
+        mgr.remove(entry.name());
+    }
+
     private static CallToolRequest fieldReq(String name, String className, String fieldName,
             String type, String modifiers, String initializer) {
         Map<String, Object> args = new HashMap<>();

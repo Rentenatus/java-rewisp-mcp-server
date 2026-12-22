@@ -8,21 +8,27 @@ package de.jare.rewisp.api;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import de.jare.rewisp.ProjectManager;
+import de.jare.rewisp.analysis.ReferenceFinder;
 import de.jare.rewisp.api.RewispDriver.EditResult;
 import de.jare.rewisp.api.RewispDriver.MoveClassRequest;
 import de.jare.rewisp.api.RewispDriver.MoveClassResult;
 import de.jare.rewisp.edit.EditManager;
+import de.jare.rewisp.edit.SourceCodeUtils;
+import de.jare.rewisp.lite.LiteEditSupport;
 import de.jare.rewisp.model.ErrorType;
 import de.jare.rewisp.model.ProjectEntry;
 import de.jare.rewisp.rewrite.RewriteEngine;
 import de.jare.rewisp.rewrite.RewrittenFile;
+import de.jare.rewisp.rewrite.RewriteResult;
+import de.jare.rewisp.snapshot.ContentHasher;
 import de.jare.rewisp.util.JavaNames;
 import de.jare.rewisp.util.PathUtils;
 import de.jare.rewisp.util.ProjectLayout;
@@ -37,15 +43,13 @@ import static de.jare.rewisp.api.EditSupport.ctx;
 /**
  * {@code move_class}: moves a class to another package. Spoon is used only for pre-edit analysis
  * (class existence, package, source file); the content change (package declaration, imports,
- * fully qualified references) happens via OpenRewrite, the physical file move via the
+ * fully qualified references) happens via REWRITE Lite (package decl on the lite model,
+ * typisierte Referenz-Splices); the physical file move via the
  * {@link EditManager}.
  *
  * @author Janusch Rentenatus
  */
 final class MoveClassOperations {
-
-    /** Recipe-ID in application.yaml. */
-    private static final String RECIPE_ID = "move-class";
 
     private MoveClassOperations() {
     }
@@ -56,9 +60,6 @@ final class MoveClassOperations {
         String newPackage = request.newPackage();
 
         EditPipeline.requireEditable(entry);
-
-        EditSupport.requireEngine(engine, "move_class",
-                ctx("tool", "move_class", "className", className, "newPackage", newPackage));
 
         // ========== PHASE 1: SPOON PRE-ANALYSIS (read-only) ==========
         CtType<?> targetType = EditSupport.requireType(entry, className);
@@ -124,49 +125,76 @@ final class MoveClassOperations {
         // waren vorher implizit — nach dem Move brauchen sie explizite Importe.
         Set<String> samePackageImports = collectSamePackageImports(targetType, oldPackage, simpleName);
 
-        // ========== PHASE 2: OPENREWRITE EDIT ==========
-        // Gesamtes Projekt im Scope: Import-Updates betreffen potentiell alle Dateien
-        Path relativeOldFile = PathUtils.relativizeFromRoot(entry.originalProjectDir(), oldFile);
+        // ========== PHASE 2/3: REWRITE-LITE EDIT + APPLY (OpenRewrite in der Edit-Schicht abgelöst) ==========
+        String oldFqn = oldPackage.isEmpty() ? simpleName : oldPackage + "." + simpleName;
+        String newFqn = newPackage.isEmpty() ? simpleName : newPackage + "." + simpleName;
+        Path targetKey = PathUtils.canonical(oldFile);
+        Map<Path, String> pending = editManager.getPendingChanges();
 
-        Map<String, String> params = new HashMap<>();
-        params.put("fullyQualifiedClassName", className);
-        params.put("targetPackage", newPackage);
-        params.put("keepTypeName", "true");
-        params.put("samePackageImports", String.join(",", samePackageImports));
-
-        RewriteEdit edit = new RewriteEdit(RECIPE_ID, params, Set.of(), true, true,
-                ctx("className", className, "newPackage", newPackage),
-                "OpenRewrite produced no changes moving " + className + " to " + newPackage + ".",
-                "The class may not be found by the recipe.",
-                "move_class: " + className + " from " + oldPackage + " to " + newPackage
-                        + " [OpenRewrite]");
-        var outcome = pipeline.preview(entry, entry.name(), engine, edit, request.dryRun(),
-                EditSupport.DEFAULT_COMPILE_HINT);
-        if (outcome.dryRun()) {
-            return new MoveClassResult(entry.name(), false, newPackage + "." + simpleName, 0, false,
-                    new EditResult(entry.name(), outcome.preview(), outcome.dryRunSnapshot(), true,
-                            entry.modulesDetected(), entry.modulesLoaded(), java.util.List.of()));
+        // Typ-Referenzen auf die verschobene Klasse (Spoon, typisiert), gruppiert nach Datei
+        List<ReferenceFinder.Reference> refs = ReferenceFinder.find(entry.model(), targetType, null, "type",
+                null, entry.originalProjectDir());
+        Map<Path, List<LiteEditSupport.RefSite>> sitesByFile = new LinkedHashMap<>();
+        for (ReferenceFinder.Reference r : refs) {
+            if (r.file() == null || r.line() <= 0) continue;
+            Path f = PathUtils.canonical(entry.originalProjectDir().resolve(r.file()));
+            sitesByFile.computeIfAbsent(f, k -> new ArrayList<>())
+                    .add(new LiteEditSupport.RefSite(r.line(), r.column()));
         }
-        var previewResult = outcome.preview();
 
-        // ========== PHASE 3: APPLY VIA EDITMANAGER ==========
+        Map<Path, String> writes = new LinkedHashMap<>();
+        int importsUpdated = 0;
+        for (Map.Entry<Path, List<LiteEditSupport.RefSite>> e : sitesByFile.entrySet()) {
+            Path f = e.getKey();
+            if (!Files.isRegularFile(f)) continue;
+            String src = pending.containsKey(f) ? pending.get(f) : de.jare.rewisp.util.SourceFiles.readText(f);
+            LiteEditSupport.ClassRefUpdate upd = LiteEditSupport.retargetClassRefs(src, oldFqn, newFqn,
+                    simpleName, e.getValue());
+            String content = upd.content();
+            boolean importAdded = false;
+            if (upd.needsImport() && !content.contains("import " + newFqn + ";")) {
+                content = SourceCodeUtils.insertImports(content, List.of(newFqn));
+                importAdded = true;
+            }
+            if (f.equals(targetKey)) {
+                // Zieldatei: Package-Deklaration umstellen + Same-Package-Imports ergänzen
+                content = LiteEditSupport.moveClassDecl(content, oldPackage, newPackage, new ArrayList<>(samePackageImports));
+                writes.put(newFile, content);
+            } else if (upd.count() > 0 || importAdded) {
+                writes.put(f, content);
+                // Pro Datei nur einmal zaehlen — nur wirkliche Import-Aenderungen
+                if (importAdded) importsUpdated++;
+            }
+        }
+        // Zieldatei auch ohne Referenz-Sites anlegen (reiner Package-Wechsel)
+        if (!writes.containsKey(newFile)) {
+            String src = pending.containsKey(targetKey) ? pending.get(targetKey) : de.jare.rewisp.util.SourceFiles.readText(oldFile);
+            writes.put(newFile, LiteEditSupport.moveClassDecl(src, oldPackage, newPackage, new ArrayList<>(samePackageImports)));
+        }
+
+        Map<Path, RewrittenFile> changed = new LinkedHashMap<>();
+        ContentHasher hasher = new ContentHasher();
+        for (Map.Entry<Path, String> e : writes.entrySet()) {
+            changed.put(e.getKey(), new RewrittenFile(e.getValue(), hasher.sha256(e.getValue()),
+                    e.getKey().equals(newFile) ? "CREATE" : "MODIFY"));
+        }
+        RewriteResult previewResult = new RewriteResult(changed, Set.of(), Set.of(), List.of());
+        EditSupport.requireCompiles(pipeline, entry, new RewriteResult(changed, Set.of(oldFile), Set.of(), List.of()),
+                Map.of(), EditSupport.DEFAULT_COMPILE_HINT);
+
+        if (request.dryRun()) {
+            return new MoveClassResult(entry.name(), false, newPackage + "." + simpleName, 0, false,
+                    new EditResult(entry.name(), previewResult, null, true,
+                            entry.modulesDetected(), entry.modulesLoaded(), List.of()));
+        }
+
         // Die Zieldatei wird am NEUEN Ort geschrieben; alle anderen geänderten
         // Dateien (Import-Updates) an Ort und Stelle.
         editManager.createDirectories(newPackageDir);
         editManager.inheritCharset(oldFile, newFile);
-        int importsUpdated = 0;
-        Map<Path, String> writes = new LinkedHashMap<>();
-        for (Map.Entry<Path, RewrittenFile> changed : previewResult.changedFiles().entrySet()) {
-            String content = changed.getValue().content();
-            if (changed.getKey().equals(relativeOldFile)) {
-                writes.put(newFile, content);
-            } else {
-                writes.put(PathUtils.resolveReal(entry.originalProjectDir(), changed.getKey()), content);
-                importsUpdated++;
-            }
-        }
         entry = pipeline.writeAll(entry, editManager, writes);
-        editManager.logEdit(edit.logEntry());
+        editManager.logEdit("move_class (lite): " + className + " from " + oldPackage + " to " + newPackage
+                + " [" + writes.size() + " file(s)]");
 
         // Alte Datei löschen — transaktionsbewusst: innerhalb einer Transaktion
         // puffert deleteFile die Löschung, sie wird erst beim Commit ausgeführt
@@ -179,7 +207,7 @@ final class MoveClassOperations {
         return new MoveClassResult(entry.name(), false, newPackage + "." + simpleName, importsUpdated,
                 editManager.isInTransaction(),
                 new EditResult(entry.name(), previewResult, null, false, entry.modulesDetected(),
-                        entry.modulesLoaded(), java.util.List.of()));
+                        entry.modulesLoaded(), List.of()));
     }
 
     /**

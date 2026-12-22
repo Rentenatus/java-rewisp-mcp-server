@@ -243,9 +243,9 @@ class RemoveMemberToolTest {
         RemoveMemberTool tool = new RemoveMemberTool(projectManager, editManager, RewriteTestSupport.newEngine());
         
         String description = tool.toolDescription();
-        assertTrue(description.contains("REWRITE"));
+        assertTrue(description.contains("jsonCasted Lite Parser"));
         assertTrue(description.contains("Remove a method"));
-        assertTrue(description.contains("OpenRewrite"));
+        assertTrue(description.contains("jsonCasted Lite Parser"));
     }
 
     @Test
@@ -287,8 +287,7 @@ class RemoveMemberToolTest {
     void testNewConstructorWithAllParameters() {
         var projectManager = new de.jare.rewisp.ProjectManager();
         var editManager = new de.jare.rewisp.edit.EditManager();
-        var rewriteEngine = new de.jare.rewisp.rewrite.OpenRewriteEngineImpl(
-                new de.jare.rewisp.rewrite.YamlRecipeRegistry());
+        var rewriteEngine = de.jare.rewisp.testsupport.RewriteTestSupport.newEngine();
 
         // This should not throw
         RemoveMemberTool tool = new RemoveMemberTool(

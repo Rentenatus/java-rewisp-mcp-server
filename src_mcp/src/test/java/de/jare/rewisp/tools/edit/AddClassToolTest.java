@@ -147,7 +147,9 @@ class AddClassToolTest {
         assertTrue(Files.exists(file));
         String written = Files.readString(file);
         assertTrue(written.contains("enum MyEnum {"));
-        assertTrue(written.contains("    VALUE1, VALUE2, VALUE3"));
+        // REWRITE Lite normalisiert: eine Enum-Konstante pro Zeile
+        assertTrue(written.contains("VALUE1") && written.contains("VALUE2") && written.contains("VALUE3"),
+                written);
         mgr.remove(entry.name());
     }
 

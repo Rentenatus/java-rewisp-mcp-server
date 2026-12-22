@@ -58,9 +58,9 @@ public class AddAnnotationTool extends BaseEditTool {
 
     @Override protected String toolName() { return "add_annotation"; }
     @Override protected String toolDescription() {
-        return "[REWRITE] Add an annotation to a class, method, or field. "
+        return "[jsonCasted Lite Parser] Add an annotation to a class, method, or field. "
                 + "Checks for duplicates. "
-                + "Edit via OpenRewrite; Spoon only for pre-edit analysis.";
+                + "Edit via the jsonCasted Lite Parser; Spoon only for pre-edit analysis.";
     }
     @Override protected Map<String, Object> toolProperties() {
         return Map.of(
@@ -92,7 +92,7 @@ public class AddAnnotationTool extends BaseEditTool {
         StringBuilder sb = new StringBuilder();
         sb.append("Annotation added: @").append(annotation).append(" on ").append(targetType);
         if (targetName != null) sb.append(" ").append(targetName);
-        sb.append(" [OpenRewrite]\n");
+        sb.append(" [lite]\n");
         sb.append(formatMultiModuleWarning(result.modulesDetected(), result.modulesLoaded()));
         sb.append(formatDiagnostics(result.preview()));
         return ok(sb);

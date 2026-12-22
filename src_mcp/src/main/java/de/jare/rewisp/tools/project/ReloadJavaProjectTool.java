@@ -65,14 +65,19 @@ public class ReloadJavaProjectTool extends BaseProjectTool {
             + "be detected by scoped dirty checks. Only check_project_dirty performs a full scan. "
             + "After reload, all new, changed, and deleted files are reflected in the model. "
             + "CAUTION: If the on-disk source is unparseable (e.g. a previous edit produced invalid "
-            + "Java), reload will FAIL because the parser cannot build a model. In that case, fix "
-            + "the source on disk first, or call reboot_spoon to discard all projects and re-load "
-            + "from scratch.";
+            + "Java), reload FAILS by default because the parser cannot build a model. With "
+            + "lenient=true the previous model is kept and only the text snapshot is refreshed from "
+            + "disk, so text-level edits (edit_line) can repair the source first (reported in warnings); "
+            + "otherwise fix the source on disk first, or call reboot_spoon to discard all projects "
+            + "and re-load from scratch.";
     }
     @Override protected Map<String, Object> toolProperties() {
         return Map.of(
             "name", Map.of("type", "string", "description", "Project name or alias to reload (required unless expired=true)"),
-            "expired", Map.of("type", "boolean", "description", "If true, reloads ALL expired projects (default false)")
+            "expired", Map.of("type", "boolean", "description", "If true, reloads ALL expired projects (default false)"),
+            "lenient", Map.of("type", "boolean", "description",
+                "If true and the source no longer parses: keep the previous model, refresh only the text "
+                + "snapshot from disk and report a warning instead of failing (default false)")
         );
     }
     @Override protected List<String> toolRequired() { return List.of(); }
@@ -82,8 +87,9 @@ public class ReloadJavaProjectTool extends BaseProjectTool {
         String name = arg(request, "name");
         Boolean expiredArg = arg(request, "expired") == null ? null : toBoolean(arg(request, "expired")); // N102: arguments may be null
         boolean expired = expiredArg != null && expiredArg;
+        boolean lenient = boolArg(request, "lenient");
 
-        var result = driver.reloadProjects(name, expired);
+        var result = driver.reloadProjects(name, expired, lenient);
         var reloaded = result.projects();
         if (reloaded.isEmpty()) {
             return ok("No expired projects to reload."
@@ -105,6 +111,12 @@ public class ReloadJavaProjectTool extends BaseProjectTool {
               .append(p.build());
             if (p.delomboked()) sb.append(" (delomboked)");
             sb.append("\n");
+        }
+        if (!result.warnings().isEmpty()) {
+            sb.append("\n**Warnings (lenient reload):**\n");
+            for (String w : result.warnings()) {
+                sb.append("- ").append(w).append('\n');
+            }
         }
         sb.append("\nExpiry timer reset for all reloaded projects.\n");
         return ok(sb);

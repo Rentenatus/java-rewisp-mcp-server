@@ -301,9 +301,9 @@ class ReplaceMethodBodyToolTest {
         ReplaceMethodBodyTool tool = new ReplaceMethodBodyTool(projectManager, editManager, RewriteTestSupport.newEngine());
         
         String description = tool.toolDescription();
-        assertTrue(description.contains("REWRITE"));
+        assertTrue(description.contains("jsonCasted Lite Parser"));
         assertTrue(description.contains("Replace the entire body"));
-        assertTrue(description.contains("OpenRewrite"));
+        assertTrue(description.contains("jsonCasted Lite Parser"));
     }
 
     @Test
@@ -346,8 +346,7 @@ class ReplaceMethodBodyToolTest {
     void testNewConstructorWithAllParameters() {
         var projectManager = new de.jare.rewisp.ProjectManager();
         var editManager = new de.jare.rewisp.edit.EditManager();
-        var rewriteEngine = new de.jare.rewisp.rewrite.OpenRewriteEngineImpl(
-                new de.jare.rewisp.rewrite.YamlRecipeRegistry());
+        var rewriteEngine = de.jare.rewisp.testsupport.RewriteTestSupport.newEngine();
 
         // This should not throw
         ReplaceMethodBodyTool tool = new ReplaceMethodBodyTool(
@@ -356,6 +355,53 @@ class ReplaceMethodBodyToolTest {
 
         assertFalse(tool == null);
         assertTrue(tool.toolName().equals("replace_method_body"));
+    }
+
+    /** N116: methodName == Klassenname adressiert den Konstruktor. */
+    @Test
+    void replaceBodyOfConstructorByClassName() throws Exception {
+        Path file = srcDir.resolve("Box.java");
+        Files.writeString(file, """
+            class Box {
+                private final int v;
+                Box(int v) {
+                    this.v = v;
+                }
+            }
+            """);
+        ProjectEntry entry = mgr.load(srcDir.toString(), null, null, true, true);
+
+        CallToolResult result = tool.handle(null, mockRequest(
+                entry.name(), "Box", "Box", "int", "this.v = v * 2;"));
+
+        assertFalse(result.isError(), result.content().toString());
+        String written = Files.readString(file);
+        assertTrue(written.contains("this.v = v * 2;"), written);
+        assertTrue(written.contains("Box(int v)"), written);
+        assertFalse(written.contains("this.v = v;"), written);
+        mgr.remove(entry.name());
+    }
+
+    /** N116: "<init>" adressiert den Konstruktor ebenfalls. */
+    @Test
+    void replaceBodyOfConstructorByInitName() throws Exception {
+        Path file = srcDir.resolve("Bag.java");
+        Files.writeString(file, """
+            class Bag {
+                int n;
+                Bag() {
+                    n = 0;
+                }
+            }
+            """);
+        ProjectEntry entry = mgr.load(srcDir.toString(), null, null, true, true);
+
+        CallToolResult result = tool.handle(null, mockRequest(
+                entry.name(), "Bag", "<init>", null, "n = 7;"));
+
+        assertFalse(result.isError(), result.content().toString());
+        assertTrue(Files.readString(file).contains("n = 7;"), Files.readString(file));
+        mgr.remove(entry.name());
     }
 
     private static CallToolRequest mockRequest(String name, String className,

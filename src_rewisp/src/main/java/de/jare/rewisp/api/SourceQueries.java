@@ -69,12 +69,39 @@ final class SourceQueries {
         return searchSource(manager, entry, project, List.of(query), caseSensitive, maxResults);
     }
 
+    static SearchResult searchSource(ProjectManager manager, ProjectEntry entry, String project,
+            List<String> queries, boolean caseSensitive, int maxResults) {
+        return searchSource(manager, entry, project, queries, caseSensitive, maxResults, null, false);
+    }
+
     /**
      * N53: literal search for several terms at once — a line counts once with the summed
      * occurrences of all terms (terms are plain text, never regex).
+     *
+     * @param pathGlob   optional glob filter on the project-relative path (e.g. {@code src/main/&#42;&#42;},
+     *                   {@code &#42;&#42;/*Test.java}); a pattern without {@code /} matches the file name only.
+     *                   {@code null}/blank: all files.
+     * @param wholeWord  optional: only count occurrences at identifier boundaries
+     *                   ({@code getValue} does not match {@code getValueOrDefault})
      */
     static SearchResult searchSource(ProjectManager manager, ProjectEntry entry, String project,
-            List<String> queries, boolean caseSensitive, int maxResults) {
+            List<String> queries, boolean caseSensitive, int maxResults, String pathGlob, boolean wholeWord) {
+        Windowed w = searchSourceWindowed(manager, entry, project, queries, caseSensitive,
+                0, Math.max(1, maxResults), pathGlob, wholeWord);
+        return new SearchResult(entry.name(), w.hits(), w.occurrences(), w.matchingLines(), w.files());
+    }
+
+    /** Counts plus only the hit lines in {@code [from,to)} — basis for paged search_source. */
+    record Windowed(List<SearchHit> hits, int totalHitLines, int occurrences, int matchingLines, int files) {
+    }
+
+    /**
+     * Runs the literal search over the whole snapshot (counts stay exact) but collects only the
+     * hit lines whose global index lies in {@code [from,to)} — enables offset/limit paging and
+     * stateless replay of search sessions without holding the full hit list.
+     */
+    static Windowed searchSourceWindowed(ProjectManager manager, ProjectEntry entry, String project,
+            List<String> queries, boolean caseSensitive, int from, int to, String pathGlob, boolean wholeWord) {
         if (queries == null || queries.isEmpty() || queries.stream().allMatch(q -> q == null || q.isBlank())) {
             throw new RewispException(ErrorType.DOMAIN_ERROR, "query cannot be empty");
         }
@@ -82,8 +109,8 @@ final class SourceQueries {
                 .filter(q -> q != null && !q.isBlank())
                 .map(q -> caseSensitive ? q : q.toLowerCase())
                 .toList();
+        java.util.function.Predicate<String> pathFilter = pathGlobPredicate(pathGlob);
         ProjectSnapshot snapshot = snapshot(manager, entry, project);
-        int limit = Math.max(1, maxResults);
         int occurrences = 0;
         int matchingLines = 0;
         int files = 0;
@@ -94,26 +121,27 @@ final class SourceQueries {
                 .sorted(Comparator.comparing(f -> f.relativePath().toString()))
                 .toList();
         for (FileSnapshot file : sorted) {
+            String rel = file.relativePath().toString().replace('\\', '/');
+            if (!pathFilter.test(rel)) continue;
             String[] fileLines = file.content().split("\r?\n", -1);
             boolean fileHit = false;
             for (int i = 0; i < fileLines.length; i++) {
                 String line = caseSensitive ? fileLines[i] : fileLines[i].toLowerCase();
                 int count = 0;
                 for (String needle : needles) {
-                    count += countOccurrences(line, needle);
+                    count += wholeWord ? countWholeWordOccurrences(line, needle) : countOccurrences(line, needle);
                 }
                 if (count == 0) continue;
                 occurrences += count;
-                matchingLines++;
+                int hitIndex = matchingLines++;
                 fileHit = true;
-                if (hits.size() < limit) {
-                    hits.add(new SearchHit(file.relativePath().toString().replace('\\', '/'), i + 1,
-                            fileLines[i].strip()));
+                if (hitIndex >= from && hitIndex < to) {
+                    hits.add(new SearchHit(rel, i + 1, fileLines[i].strip()));
                 }
             }
             if (fileHit) files++;
         }
-        return new SearchResult(entry.name(), hits, occurrences, matchingLines, files);
+        return new Windowed(hits, matchingLines, occurrences, matchingLines, files);
     }
 
     private static int countOccurrences(String text, String needle) {
@@ -122,6 +150,47 @@ final class SourceQueries {
             count++;
         }
         return count;
+    }
+
+    /** Occurrences at identifier boundaries: char before/after must not be a Java identifier part. */
+    private static int countWholeWordOccurrences(String text, String needle) {
+        int count = 0;
+        for (int idx = text.indexOf(needle); idx >= 0; idx = text.indexOf(needle, idx + 1)) {
+            boolean leftOk = idx == 0 || !Character.isJavaIdentifierPart(text.charAt(idx - 1));
+            int end = idx + needle.length();
+            boolean rightOk = end >= text.length() || !Character.isJavaIdentifierPart(text.charAt(end));
+            if (leftOk && rightOk) count++;
+        }
+        return count;
+    }
+
+    /**
+     * Glob filter on the project-relative path ('/'-separated). A pattern without '/' matches the
+     * file name only ({@code *.java}); otherwise the full relative path is matched, and a pattern
+     * not starting with {@code &#42;&#42;} is also tried as {@code &#42;&#42;/<pattern>} (so {@code src/main/&#42;&#42;}
+     * and {@code main/&#42;&#42;} both work).
+     */
+    private static java.util.function.Predicate<String> pathGlobPredicate(String pathGlob) {
+        if (pathGlob == null || pathGlob.isBlank()) return rel -> true;
+        String pattern = pathGlob.trim().replace('\\', '/');
+        boolean nameOnly = !pattern.contains("/");
+        String full = pattern;
+        String withPrefix = pattern.startsWith("**/") ? pattern : "**/" + pattern;
+        java.nio.file.PathMatcher nameMatcher = nameOnly
+                ? java.nio.file.FileSystems.getDefault().getPathMatcher("glob:" + pattern)
+                : null;
+        java.nio.file.PathMatcher fullMatcher = nameOnly ? null
+                : java.nio.file.FileSystems.getDefault().getPathMatcher("glob:" + full);
+        java.nio.file.PathMatcher prefixedMatcher = nameOnly ? null
+                : java.nio.file.FileSystems.getDefault().getPathMatcher("glob:" + withPrefix);
+        return rel -> {
+            if (nameOnly) {
+                int slash = rel.lastIndexOf('/');
+                return nameMatcher.matches(java.nio.file.Path.of(slash >= 0 ? rel.substring(slash + 1) : rel));
+            }
+            java.nio.file.Path p = java.nio.file.Path.of(rel);
+            return fullMatcher.matches(p) || prefixedMatcher.matches(p);
+        };
     }
 
     // ==================== get_file_content ====================

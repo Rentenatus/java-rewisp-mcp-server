@@ -7,7 +7,6 @@ package de.jare.rewisp.api;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.HashMap;
 import java.util.Map;
 
 import java.util.List;
@@ -15,6 +14,7 @@ import de.jare.rewisp.api.RewispDriver.EditAnnotationRequest;
 import de.jare.rewisp.api.RewispDriver.RemoveAnnotationRequest;
 import de.jare.rewisp.api.RewispDriver.AddAnnotationRequest;
 import de.jare.rewisp.api.RewispDriver.EditResult;
+import de.jare.rewisp.edit.AutoImportResolver;
 import de.jare.rewisp.edit.EditManager;
 import de.jare.rewisp.model.ErrorType;
 import de.jare.rewisp.model.ProjectEntry;
@@ -31,7 +31,7 @@ import static de.jare.rewisp.api.EditSupport.ctx;
 /**
  * {@code add_annotation}, {@code edit_annotation}, {@code remove_annotation}: annotations on classes, methods
  * and fields. Spoon is used only for pre-edit analysis (target validation, duplicate check, overload check,
- * annotation existence); the change happens exclusively via OpenRewrite.
+ * annotation existence); the change happens via REWRITE Lite (de.jare.javaparser.lite).
  *
  * @author Janusch Rentenatus
  */
@@ -42,10 +42,8 @@ final class AnnotationOperations {
 
     // ==================== add_annotation ====================
 
-    private static final String ADD_RECIPE_ID = "add-annotation";
-
-    static EditResult add(EditManager editManager, RewriteEngine engine, EditPipeline pipeline, ProjectEntry entry,
-            AddAnnotationRequest request) throws IOException {
+    static EditResult add(de.jare.rewisp.ProjectManager manager, EditManager editManager, RewriteEngine engine,
+            EditPipeline pipeline, ProjectEntry entry, AddAnnotationRequest request) throws IOException {
         String targetType = request.targetType();
         String className = request.className();
         String targetName = request.targetName();
@@ -64,9 +62,6 @@ final class AnnotationOperations {
             throw new RewispException(ErrorType.INVALID_PARAMS, bad,
                     ctx("className", className, "annotation", String.valueOf(annotation)));
         }
-
-        EditSupport.requireEngine(engine, "add_annotation",
-                ctx("tool", "add_annotation", "className", className, "annotation", annotation));
 
         // ========== PHASE 1: SPOON PRE-ANALYSIS (read-only) ==========
         CtType<?> type = EditSupport.requireType(entry, className);
@@ -89,28 +84,24 @@ final class AnnotationOperations {
             throw new RewispException(analysisError[0], analysisError[1], errCtx);
         }
 
-        // ========== PHASE 2/3: OPENREWRITE EDIT + APPLY ==========
-        // Real-Path-Resolver nötig: Spoon-Positionen nutzen ggf. Windows-Kurznamen (8.3),
-        // originalProjectDir den Langnamen — plain relativize würde einen kaputten Scope liefern.
+        // Auto-Import fuer qualifizierte Annotationsnamen (a.MyAnno -> @MyAnno + import a.MyAnno;)
+        String annToWrite = annotation;
+        java.util.List<String> annImports = new java.util.ArrayList<>();
+        if (annotation != null && annotation.contains(".")) {
+            var annImport = new AutoImportResolver().resolve(entry, type, annotation, null);
+            if (annImport.unresolvedTypes().isEmpty()) {
+                annImports.addAll(annImport.importsToAdd());
+                if (!annImports.contains(annotation)) annImports.add(annotation);
+                annToWrite = annotation.substring(annotation.lastIndexOf('.') + 1);
+            }
+        }
 
-
-        Map<String, String> params = new HashMap<>();
-        params.put("targetType", targetType);
-        params.put("className", className);
-        params.put("targetName", targetName != null ? targetName : "");
-        params.put("annotation", annotation);
-        params.put("attributes", attributes != null ? attributes : "");
-
-        RewriteEdit edit = EditSupport.singleTargetEdit(ADD_RECIPE_ID, params, entry, targetFile, false, false,
-                ctx("className", className, "annotation", annotation),
-                "OpenRewrite produced no changes for @" + annotation + " on "
-                        + targetType + (targetName != null ? " " + targetName : "") + ".",
-                "The target may not be found by the recipe. Verify className/targetName match the source file.",
-                "add_annotation: @" + annotation + " on " + targetType
-                        + (targetName != null ? " " + targetName : "") + " in " + className
-                        + " [OpenRewrite]");
-        return EditSupport.apply(pipeline, editManager, engine, entry, edit, request.dryRun(),
-                EditSupport.DEFAULT_COMPILE_HINT, java.util.List.of());
+        // ========== PHASE 2/3: REWRITE-LITE EDIT + APPLY (OpenRewrite in der Edit-Schicht abgelöst) ==========
+        String newContent = de.jare.rewisp.lite.LiteEditSupport.editAnnotation(EditSupport.readCurrent(editManager, targetFile),
+                className, targetType, targetName, "add", annToWrite, attributes, annImports);
+        return applyLite(pipeline, manager, editManager, entry, targetFile, newContent, request.dryRun(),
+                "add_annotation (lite): @" + annToWrite + " on " + targetType
+                        + (targetName != null ? " " + targetName : "") + " in " + className, annImports);
     }
 
     /**
@@ -205,10 +196,8 @@ final class AnnotationOperations {
 
     // ==================== edit_annotation ====================
 
-    private static final String EDIT_RECIPE_ID = "edit-annotation";
-
-    static EditResult edit(EditManager editManager, RewriteEngine engine, EditPipeline pipeline, ProjectEntry entry,
-            EditAnnotationRequest request) throws IOException {
+    static EditResult edit(de.jare.rewisp.ProjectManager manager, EditManager editManager, RewriteEngine engine,
+            EditPipeline pipeline, ProjectEntry entry, EditAnnotationRequest request) throws IOException {
         String targetType = request.targetType();
         String className = request.className();
         String targetName = request.targetName();
@@ -227,9 +216,6 @@ final class AnnotationOperations {
             throw new RewispException(ErrorType.INVALID_PARAMS, bad,
                     ctx("className", className, "annotation", String.valueOf(annotation)));
         }
-
-        EditSupport.requireEngine(engine, "edit_annotation",
-                ctx("tool", "edit_annotation", "className", className, "annotation", annotation));
 
         // ========== PHASE 1: SPOON PRE-ANALYSIS (read-only) ==========
         CtType<?> type = EditSupport.requireType(entry, className);
@@ -257,24 +243,13 @@ final class AnnotationOperations {
                             "suggestion", "Use add_annotation to add it first."));
         }
 
-        // ========== PHASE 2/3: OPENREWRITE EDIT + APPLY ==========
-
-
-        Map<String, String> params = new HashMap<>();
-        params.put("className", className);
-        params.put("targetType", targetType);
-        params.put("targetName", targetName != null ? targetName : "");
-        params.put("annotation", annotation);
-        params.put("newAttributes", newAttributes != null ? newAttributes : "");
-
-        RewriteEdit edit = EditSupport.singleTargetEdit(EDIT_RECIPE_ID, params, entry, file, false, false,
-                ctx("className", className, "annotation", annotation),
-                "OpenRewrite produced no changes editing @" + annotation + ".", null,
-                "edit_annotation: @" + annotation + " attributes=[" + newAttributes
+        // ========== PHASE 2/3: REWRITE-LITE EDIT + APPLY (OpenRewrite in der Edit-Schicht abgelöst) ==========
+        String newContent = de.jare.rewisp.lite.LiteEditSupport.editAnnotation(EditSupport.readCurrent(editManager, file),
+                className, targetType, targetName, "edit", annotation, newAttributes, null);
+        return applyLite(pipeline, manager, editManager, entry, file, newContent, request.dryRun(),
+                "edit_annotation (lite): @" + annotation + " attributes=[" + newAttributes
                         + "] on " + targetType + (targetName != null ? " " + targetName : "")
-                        + " in " + className + " [OpenRewrite]");
-        return EditSupport.apply(pipeline, editManager, engine, entry, edit, request.dryRun(),
-                EditSupport.DEFAULT_COMPILE_HINT, java.util.List.of());
+                        + " in " + className, java.util.List.of());
     }
 
     /**
@@ -333,10 +308,8 @@ final class AnnotationOperations {
 
     // ==================== remove_annotation ====================
 
-    private static final String REMOVE_RECIPE_ID = "remove-annotation";
-
-    static EditResult remove(EditManager editManager, RewriteEngine engine, EditPipeline pipeline,
-            ProjectEntry entry, RemoveAnnotationRequest request) throws IOException {
+    static EditResult remove(de.jare.rewisp.ProjectManager manager, EditManager editManager, RewriteEngine engine,
+            EditPipeline pipeline, ProjectEntry entry, RemoveAnnotationRequest request) throws IOException {
         String targetType = request.targetType();
         String className = request.className();
         String targetName = request.targetName();
@@ -349,9 +322,6 @@ final class AnnotationOperations {
                     "Not a valid annotation name: '" + annotation + "'",
                     ctx("className", className, "annotation", String.valueOf(annotation)));
         }
-
-        EditSupport.requireEngine(engine, "remove_annotation",
-                ctx("tool", "remove_annotation", "className", className, "annotation", annotation));
 
         // ========== PHASE 1: SPOON PRE-ANALYSIS (read-only) ==========
         CtType<?> type = EditSupport.requireType(entry, className);
@@ -377,22 +347,32 @@ final class AnnotationOperations {
                             "annotation", annotation));
         }
 
-        // ========== PHASE 2/3: OPENREWRITE EDIT + APPLY ==========
+        // ========== PHASE 2/3: REWRITE-LITE EDIT + APPLY (OpenRewrite in der Edit-Schicht abgelöst) ==========
+        String newContent = de.jare.rewisp.lite.LiteEditSupport.editAnnotation(EditSupport.readCurrent(editManager, file),
+                className, targetType, targetName, "remove", annotation, null, null);
+        return applyLite(pipeline, manager, editManager, entry, file, newContent, request.dryRun(),
+                "remove_annotation (lite): removed @" + annotation + " from " + targetType
+                        + (targetName != null ? " " + targetName : "") + " in " + className, java.util.List.of());
+    }
 
-
-        Map<String, String> params = new HashMap<>();
-        params.put("className", className);
-        params.put("targetType", targetType);
-        params.put("targetName", targetName != null ? targetName : "");
-        params.put("annotation", annotation);
-
-        RewriteEdit edit = EditSupport.singleTargetEdit(REMOVE_RECIPE_ID, params, entry, file, false, false,
-                ctx("className", className, "annotation", annotation),
-                "OpenRewrite produced no changes removing @" + annotation + ".", null,
-                "remove_annotation: removed @" + annotation + " from " + targetType
-                        + (targetName != null ? " " + targetName : "") + " in " + className + " [OpenRewrite]");
-        return EditSupport.apply(pipeline, editManager, engine, entry, edit, request.dryRun(),
-                EditSupport.DEFAULT_COMPILE_HINT, java.util.List.of());
+    /** Shared Lite-apply helper: builds the preview result and writes via EditManager (unless dry run). */
+    private static EditResult applyLite(EditPipeline pipeline, de.jare.rewisp.ProjectManager manager,
+            EditManager editManager, ProjectEntry entry, Path file, String newContent, boolean dryRun,
+            String logDesc, java.util.List<String> importsAdded) throws IOException {
+        var rewritten = new de.jare.rewisp.rewrite.RewrittenFile(newContent,
+                new de.jare.rewisp.snapshot.ContentHasher().sha256(newContent), "MODIFY");
+        var preview = new de.jare.rewisp.rewrite.RewriteResult(Map.of(file, rewritten),
+                java.util.Set.of(), java.util.Set.of(), java.util.List.of());
+        EditSupport.requireCompiles(pipeline, entry, preview, Map.of(), EditSupport.DEFAULT_COMPILE_HINT);
+        if (dryRun) {
+            return new EditResult(entry.name(), preview, null, true,
+                    entry.modulesDetected(), entry.modulesLoaded(), importsAdded);
+        }
+        ProjectEntry updated = editManager.writeFile(entry, file, newContent, null);
+        manager.updateEntry(updated);
+        editManager.logEdit(logDesc);
+        return new EditResult(updated.name(), preview, null, false,
+                updated.modulesDetected(), updated.modulesLoaded(), importsAdded);
     }
 
     // ==================== gemeinsame Hilfen ====================

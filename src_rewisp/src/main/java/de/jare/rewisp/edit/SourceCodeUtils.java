@@ -112,4 +112,34 @@ public final class SourceCodeUtils {
         if (cur.length() > 0) params.add(cur.toString().trim());
         return params;
     }
+
+    /**
+     * Reduces a type name to its simple name: removes generics (also for arrays,
+     * {@code List<String>[]} becomes {@code List[]}), the package and normalizes varargs
+     * ({@code int...} becomes {@code int[]}).
+     */
+    public static String eraseType(String type) {
+        if (type == null) {
+            return "";
+        }
+        String t = type.trim();
+        if (t.endsWith("...")) {
+            t = t.substring(0, t.length() - 3).trim() + "[]";
+        }
+        StringBuilder sb = new StringBuilder();
+        int depth = 0;
+        for (int i = 0; i < t.length(); i++) {
+            char c = t.charAt(i);
+            if (c == '<') {
+                depth++;
+            } else if (c == '>' && depth > 0) {
+                depth--;
+            } else if (depth == 0) {
+                sb.append(c);
+            }
+        }
+        String erased = sb.toString().replace(" ", "");
+        int lastDot = erased.lastIndexOf('.');
+        return lastDot >= 0 ? erased.substring(lastDot + 1) : erased;
+    }
 }

@@ -50,7 +50,7 @@ The order of warnings is not guaranteed; the title is.
 
 ## Edit tools
 
-- Success: one line `<action>: <target> [OpenRewrite]` (e.g. `Field added: p.A.names [OpenRewrite]`), then optional
+- Success: one line `<action>: <target> [lite]` (e.g. `Field added: p.A.names [lite]`; pre-2026-12-21 this tag was `[OpenRewrite]`), then optional
   extra lines (`Callers updated: n`, multi-module warning, diagnostics as `> <SEVERITY> <CODE>: <text> (<path>)`).
 - `dryRun=true`: header `DRY RUN - <tool>: no files written. Would change N file(s):`, then per file
 

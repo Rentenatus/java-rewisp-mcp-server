@@ -1,4 +1,4 @@
-# Anforderung: REWRITE-Lite-Parse-Modell (Kommentare und Parse-Fehler als Modellknoten)
+# Anforderung: jsonCasted-Lite-Parser-Modell (Kommentare und Parse-Fehler als Modellknoten)
 
 - **Status:** Anforderung — Konzept entschieden 2026-12-20, siehe jc `docs/concepts/lite-parse-model.md` (`de.jare.javaparser.lite`, Signatur-Level, ERROR-Recovery-Knoten, COMMENT als Deklarationsfeld). Umsetzung läuft schrittweise in jc. Offener Punkt „Edit-Tools nach Signatur-Schnitt" bleibt beim rewisp-Team.
 Siehe jc `docs/concepts/lite-parse-model.md` §10 für Modellstruktur (Baum) + serialisiertes JSON-Beispiel eines geparsten Units.
@@ -7,7 +7,7 @@ Siehe jc `docs/concepts/lite-parse-model.md` §10 für Modellstruktur (Baum) + s
 
 ## Entscheidung (vorgegeben)
 
-- **Harte Umstellung auf REWRITE Lite, kein Fallback auf OpenRewrite/Spoon.** Agenten-Navigation und Signatur-Edits laufen künftig auf dem Lite-Modell — auch bei nicht kompilierbarem Code.
+- **Harte Umstellung auf jsonCasted Lite Parser, kein Fallback auf OpenRewrite/Spoon.** Agenten-Navigation und Signatur-Edits laufen künftig auf dem Lite-Modell — auch bei nicht kompilierbarem Code.
 - **TOML wird abgeschafft.** Es gibt keinen Format-Wechsel von JSON auf TOML. Stattdessen wird das Parse-Modell so erweitert, dass Kommentare und Parse-Fehler eigene Knoten sind — dann trägt JSON (bzw. das JsonCasted-Modell) Kommentare verlustfrei, ohne ein neues Format einzuführen.
 
 ## Anforderung an das Parse-Modell
@@ -70,17 +70,20 @@ Lite-API: `JavaLiteParserService.parse(String)`, `JavaLiteProjectService.loadPro
 - **Read:** `list_classes`, `inspect_class/method/field`, `get_type_hierarchy`, `find_implementations`, `search_source`, `project_metadata`, `list_loaded_projects`, `get_usage_stats`
 - **Struktur-Edits (POJO mutieren + Printer):** `rename-symbol` (class/method/field), `move-class`, `add-field`, `add-method` (Signatur + `bodyRaw`-Template), `remove-member` (Deklaration; `leadingComments` wandern mit/werden transferiert), `add/remove/edit-annotation`, `rewrite-signature`, `add-package`
 - **Lifecycle:** `load/reload/unload_java_project` → `LiteProject`/`loadMavenProject(includeTestScope=true)` (ersetzt unser `includeTests`), `reboot_spoon` → Reboot des Lite-Projekts; Dirty/Fingerprints bleiben textbasiert
-- **TX:** `begin/commit/rollback/diff` überleben; der Compile-Check am Commit wird ersetzt durch **Lite-Reparse des Ergebnisses** (ERROR-Knoten leer = heuristische Validität statt Spoon-Compile)
+- **TX:** `begin/commit/rollback/diff` überleben; der Compile-Check am Commit bleibt Spoon-basiert (D2) — **überholt 2026-12-21:** kein Lite-Reparse-Check, Spoon bleibt vollständig
 - **EDIT:** `edit_line` bleibt byte-exact und ist zusätzlich der Body-Edit-Pfad (Offset-Splice auf `bodyStart/bodyEnd`, kein Gesamt-Reprint)
 - **JSON (13 Tools):** unberührt, eigener Server
 
-### Degradiert (Heuristik statt Semantik)
-- `find_references` → Layer 3: Regex `name(` über Rohtext + Signatur-Negativliste; Kommentare/Strings müssen für die Suche maskiert werden, Überladungen/Typen nicht unterscheidbar
-- `inspect_method` Parametertypen: rohe Strings, keine Generics-/Import-Auflösung
-- `rename-symbol` Referenz-Update: nur per Layer-3-Regex, keine typgesicherten Usages
+### Degradiert (Heuristik statt Semantik) — **überholt durch Richtungsentscheid 2026-12-21**
 
-### Stirbt bzw. wird extern
-- `typecheck_project` (braucht javac — optional externes javac behalten), delombok, `EDIT_BREAKS_COMPILATION` (→ Lite-Reparse-Check), `transform_project` mit OR-AST-Rezepten (→ neuer Lite-Rezept-Katalog auf Signatur-Pattern, `list_recipes` bleibt als Katalog), Spoon-Pre-Analysis (Import-Auflösung → Lite-Importliste + Simple-Name-Match)
+Diese Degradierungen treten **nicht** ein, weil Spoon vollständig bleibt (nur die REWRITE/Edit-Schicht läuft auf Lite):
+- ~~`find_references` → Layer 3~~: bleibt Spoon-typisiert (Overloads, Typen aufgelöst)
+- ~~`rename-symbol` Referenz-Update nur per Layer-3-Regex~~: Caller-Updates sind typisierte Spoon-Referenzen (`ReferenceFinder.find`/`findOverrides`) als byte-exakte Splices; Layer-3-Regex (`maskLiteralsAndComments` + `\b`-Pattern) nur als Fallback für String-Literale/Kommentare oder wenn das Spoon-Modell nicht baubar ist
+- `inspect_method` Parametertypen: rohe Strings ohne Generics-/Import-Auflösung — gilt weiterhin nur für die **Lite-Ansicht**; die Spoon-Read-Tools bleiben voll semantisch
+
+### Stirbt bzw. wird extern — **teilweise überholt durch Richtungsentscheid 2026-12-21**
+- `typecheck_project`, delombok, `EDIT_BREAKS_COMPILATION`, Spoon-Pre-Analysis: **bleiben alle** (Spoon bleibt vollständig; der D2-Compile-Check ist weiterhin Spoon-basiert, `EditSupport.requireCompiles`)
+- `transform_project` mit OR-AST-Rezepten: stirbt tatsächlich — neuer Lite-Rezept-Katalog auf Signatur-Pattern (`LiteRecipeCatalog`), `list_recipes` bleibt als Katalog; externe YAML-Rezepte werden abgelehnt
 
 ### Konsequenzen (bewusst akzeptiert)
 - **Druck normalisiert Formatierung** (Printer ist deterministisch, Modell ist Wahrheit) — Signatur-Edits liefern reformatierte Dateien; byte-exact nur über Offset-Splice (`edit_line`, Body-Replace). Das ist der harte Schnitt ohne OR-Lossless-Printing.

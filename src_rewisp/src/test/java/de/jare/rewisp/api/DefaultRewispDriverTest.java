@@ -325,9 +325,11 @@ class DefaultRewispDriverTest {
         var scope = assertThrows(RewispException.class, () -> editing.renameSymbol(
                 new RewispDriver.RenameRequest("demo", "p.Shape", "surface", "x", "package", true, false)));
         assertEquals("INVALID_SCOPE", scope.code());
-        var noEngine = assertThrows(RewispException.class, () -> new DefaultRewispDriver(manager, em).renameSymbol(
-                new RewispDriver.RenameRequest("demo", "p.Shape", "surface", "x", "method", true, false)));
-        assertEquals("OPENREWRITE_REQUIRED", noEngine.code());
+        // REWRITE Lite: rename_symbol kommt ohne OpenRewrite-Engine aus (harter Schnitt in der Edit-Schicht)
+        var noEngine = new DefaultRewispDriver(manager, em).renameSymbol(
+                new RewispDriver.RenameRequest("demo", "p.Shape", "surface", "area2", "method", true, false));
+        assertFalse(noEngine.dryRun());
+        assertTrue(Files.readString(shape).contains("area2()"));
     }
 
     private DefaultRewispDriver editingDriver() throws Exception {

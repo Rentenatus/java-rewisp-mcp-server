@@ -97,6 +97,27 @@ public final class FingerprintValidator {
     }
 
     /**
+     * True when the file on disk still matches the recorded state: stored fingerprint equals the
+     * disk fingerprint, or (on a metadata-only change) the content hash is unchanged (AP-8.5).
+     * Files without a recorded fingerprint are not checked. Used by {@code edit_line}'s stale check:
+     * own writes refresh the stored fingerprint, so sequential edits work without a manual reload,
+     * while external changes are still detected (fail-closed).
+     */
+    public static boolean matchesDisk(ProjectEntry entry, Path file, String baselineContentHash) {
+        Fingerprint stored = stored(entry, file);
+        if (stored == null) return true;
+        if (!Files.exists(file)) return false;
+        Fingerprint onDisk;
+        try {
+            onDisk = new Fingerprint(Files.getLastModifiedTime(file).toMillis(), Files.size(file));
+        } catch (IOException e) {
+            return false;
+        }
+        if (stored.equals(onDisk)) return true;
+        return baselineContentHash != null && contentUnchanged(file, baselineContentHash);
+    }
+
+    /**
      * The recorded fingerprint of a file in the format for {@code expectedFingerprint}, or {@code null}
      * (e.g. for newly created files). Feeds the optimistic lock of {@code edit_line}.
      */

@@ -55,7 +55,7 @@ public class AddPackageTool extends BaseEditTool {
 
     @Override protected String toolName() { return "add_package"; }
     @Override protected String toolDescription() {
-        return "[REWRITE] Create a new package. Creates the directory structure and optionally generates package-info.java.";
+        return "[jsonCasted Lite Parser] Create a new package. Creates the directory structure and optionally generates package-info.java.";
     }
     @Override protected Map<String, Object> toolProperties() {
         return Map.of(

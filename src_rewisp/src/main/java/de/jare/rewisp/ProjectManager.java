@@ -86,6 +86,13 @@ public class ProjectManager {
 
     private final ProjectRegistry registry = new ProjectRegistry();
     private final RewriteStateService rewriteState = new RewriteStateService();
+    /** Gemeinsame Search-Session-Registry (Pagination, search_next) — eine Instanz pro Manager. */
+    private final de.jare.rewisp.search.SearchSessions searchSessions = new de.jare.rewisp.search.SearchSessions();
+
+    /** Shared search-session registry (all drivers of this manager see the same sessions). */
+    public de.jare.rewisp.search.SearchSessions searchSessions() {
+        return searchSessions;
+    }
     private final SpoonModelService spoonModels = new SpoonModelService(registry, rewriteState);
     private final BuildContextService buildContexts = new BuildContextService();
 
@@ -99,6 +106,11 @@ public class ProjectManager {
     private final Object loadLock = new Object();
     /** includeTests-Flag pro Projektname, damit reload() es beibehält. */
     private final java.util.Map<String, Boolean> includeTestsByProject = new java.util.concurrent.ConcurrentHashMap<>();
+    /** includeTests=lenient: Warnung pro Projektname, wenn Test-Quellen uebersprungen wurden (N118). */
+    private final java.util.Map<String, String> lenientTestWarnings = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** lenient=true (N124): Warnung pro Projektname, welche kaputten Dateien vom Spoon-Modell ausgeschlossen wurden. */
+    private final java.util.Map<String, String> lenientLoadWarnings = new java.util.concurrent.ConcurrentHashMap<>();
     private volatile java.time.Duration evictionGrace =
             java.time.Duration.ofMinutes(Long.getLong("project.evictionGraceMinutes", 5L));
 
@@ -151,15 +163,144 @@ public class ProjectManager {
      */
     public ProjectEntry load(String source, String alias, Instant expiryDate, boolean autoDelombok,
                              Boolean editableOverride, Boolean includeTests) throws ProjectLoadException {
+        return load(source, alias, expiryDate, autoDelombok, editableOverride, includeTests, false, false);
+    }
+
+    /**
+     * Wie {@link #load(String, String, Instant, boolean, Boolean, Boolean)}, zusaetzlich mit
+     * {@code lenientTests=true} (N118): schlaegt der Load mit Test-Quellen fehl (z.B.
+     * unaufloesbare Test-Imports), wird automatisch ohne Test-Quellen neu geladen; die Warnung
+     * landet in {@link #lenientTestWarning(String)}.
+     */
+    public ProjectEntry load(String source, String alias, Instant expiryDate, boolean autoDelombok,
+                             Boolean editableOverride, Boolean includeTests, boolean lenientTests)
+            throws ProjectLoadException {
+        return load(source, alias, expiryDate, autoDelombok, editableOverride, includeTests, lenientTests, false);
+    }
+
+    /**
+     * Wie {@link #load(String, String, Instant, boolean, Boolean, Boolean, boolean)}, zusaetzlich mit
+     * {@code lenient=true} (N124): schlaegt der Load wegen kaputter Haupt-Quellen mit PARSE_ERROR fehl,
+     * wird er mit den fehlerhaften Dateien wiederholt — diese bleiben aus dem Spoon-Modell ausgeschlossen,
+     * stehen aber im Text-Snapshot (via edit_line & Co. reparierbar). Die Warnung landet in
+     * {@link #lenientLoadWarning(String)}.
+     */
+    public ProjectEntry load(String source, String alias, Instant expiryDate, boolean autoDelombok,
+                             Boolean editableOverride, Boolean includeTests, boolean lenientTests,
+                             boolean lenient) throws ProjectLoadException {
         // Laden ist selten und schwer: ein Load nach dem anderen (kein Zusammenspiel von Registry,
         // Rewrite-Zustand und Watcher, das halb aufgebaut ist, wenn ein zweiter Load dazwischenkommt)
         synchronized (loadLock) {
-            return loadLocked(source, alias, expiryDate, autoDelombok, editableOverride, includeTests);
+            try {
+                return loadLocked(source, alias, expiryDate, autoDelombok, editableOverride, includeTests,
+                        java.util.Set.of());
+            } catch (ProjectLoadException e) {
+                if (lenientTests && Boolean.TRUE.equals(includeTests)
+                        && ErrorType.PARSE_ERROR.name().equals(e.getType())) {
+                    LOG.warn("Load of '{}' with test sources failed ({}); retrying without test sources (lenient)",
+                            source, e.getMessage());
+                    ProjectEntry entry = loadLocked(source, alias, expiryDate, autoDelombok, editableOverride, false,
+                            java.util.Set.of());
+                    String firstLine = e.getMessage() == null ? "" : e.getMessage().lines().findFirst().orElse("");
+                    lenientTestWarnings.put(entry.name(),
+                            "includeTests=lenient: test sources skipped (" + firstLine + ")");
+                    return entry;
+                }
+                if (lenient && ErrorType.PARSE_ERROR.name().equals(e.getType())) {
+                    java.util.Set<Path> broken = extractBrokenSourceFiles(e.getMessage());
+                    if (!broken.isEmpty()) {
+                        // Quelle auf den realen Pfad bringen (Short- vs. Long-Path/anderes Root), damit
+                        // der Ausschluss in loadLocked greift
+                        String lenientSource = source;
+                        try {
+                            Path sp = Path.of(source);
+                            if (Files.exists(sp)) lenientSource = sp.toRealPath().toString();
+                        } catch (Exception ignored) {
+                            // keine lokale Datei (Git-URL/Archiv) — Quelle unveraendert lassen
+                        }
+                        LOG.warn("Lenient load of '{}': retrying without {} unparseable source file(s) (N124): {}",
+                                lenientSource, broken.size(), broken);
+                        ProjectEntry entry = loadLocked(lenientSource, alias, expiryDate, autoDelombok, editableOverride,
+                                includeTests, broken);
+                        lenientLoadWarnings.put(entry.name(),
+                                "lenient: " + broken.size() + " source file(s) with parse errors were excluded "
+                                        + "from the Spoon model: " + broken.stream()
+                                                .map(p -> relativizeSafe(entry.originalProjectDir(), p))
+                                                .collect(java.util.stream.Collectors.joining(", "))
+                                        + ". The text snapshot still contains them — repair via edit_line/"
+                                        + "replace_method_body, then reload_java_project.");
+                        return entry;
+                    }
+                }
+                throw e;
+            }
         }
+    }
+
+    /** includeTests=lenient: Warnung pro Projektname, falls Test-Quellen uebersprungen wurden. */
+    public String lenientTestWarning(String projectName) {
+        return lenientTestWarnings.get(projectName);
+    }
+
+    /** lenient=true (N124): Warnung pro Projektname, welche kaputten Dateien vom Spoon-Modell ausgeschlossen wurden. */
+    public String lenientLoadWarning(String projectName) {
+        return lenientLoadWarnings.get(projectName);
+    }
+
+    /** relativize, aber ohne IllegalArgumentException bei unterschiedlichen Roots (z.B. Short- vs. Long-Path). */
+    private static String relativizeSafe(Path base, Path p) {
+        try {
+            return base.relativize(p).toString();
+        } catch (IllegalArgumentException e) {
+            return p.toString();
+        }
+    }
+
+    /**
+     * Root-unabhaengiger Pfadvergleich (C:\Users\... vs. D:\Users\... bei umgeleitetem Profil):
+     * true, wenn {@code walked} (mit oder ohne fuehrendes Root) auf den Suffix von {@code excluded} endet.
+     */
+    private static boolean pathSuffixMatches(Path walked, Path excluded) {
+        String w = walked.toAbsolutePath().normalize().toString().replace('\\', '/').toLowerCase();
+        String e = excluded.toAbsolutePath().normalize().toString().replace('\\', '/').toLowerCase();
+        if (w.equals(e)) return true;
+        String eSuffix = e.replaceFirst("^[a-z]:/", "/");
+        return w.endsWith(eSuffix);
+    }
+
+    /** Dateipfade aus einer Spoon-PARSE_ERROR-Meldung extrahieren ("... at C:\...\B.java:3" bzw. "/tmp/.../B.java:3"). */
+    static java.util.Set<Path> extractBrokenSourceFiles(String message) {
+        java.util.Set<Path> broken = new java.util.LinkedHashSet<>();
+        if (message == null) return broken;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("([^\\s:()]*[\\\\/][^\\s:()]*\\.java):\\d+")
+                .matcher(message);
+        while (m.find()) {
+            try {
+                Path p = Path.of(m.group(1)).toAbsolutePath().normalize();
+                // Short- vs. Long-Path (C:\ADMINI~1\...) angleichen, damit der Ausschluss greift
+                if (Files.exists(p)) p = p.toRealPath();
+                broken.add(p);
+            } catch (Exception ignored) {
+                // ungueltiger Pfad im Meldungstext — ueberspringen
+            }
+        }
+        return broken;
     }
 
     private ProjectEntry loadLocked(String source, String alias, Instant expiryDate, boolean autoDelombok,
                                     Boolean editableOverride, Boolean includeTests) throws ProjectLoadException {
+        return loadLocked(source, alias, expiryDate, autoDelombok, editableOverride, includeTests,
+                java.util.Set.of());
+    }
+
+    /**
+     * @param excludeFiles (N124, lenient load) absolute Pfade kaputter Dateien, die aus dem
+     *                     Spoon-Modell ausgeschlossen werden (Text-Snapshot bleibt vollstaendig)
+     */
+    private ProjectEntry loadLocked(String source, String alias, Instant expiryDate, boolean autoDelombok,
+                                    Boolean editableOverride, Boolean includeTests,
+                                    java.util.Set<Path> excludeFiles) throws ProjectLoadException {
         markExpired();
 
         if (expiryDate == null) {
@@ -251,6 +392,10 @@ public class ProjectManager {
             } else {
                 launcher = createLauncher(sourceToAnalyze, buildInfo);
             }
+            if (!excludeFiles.isEmpty()) {
+                // N124 lenient load: kaputte Dateien aus dem Modell nehmen, pro Datei als Input
+                launcher = createFilteredLauncher(sourceToAnalyze, buildInfo, excludeFiles);
+            }
             // includeTests: Test-Source-Roots als zusätzliche Inputs — das Modell (und damit
             // Snapshot + Edit-Tools) umfasst dann auch Testklassen
             if (Boolean.TRUE.equals(includeTests)) {
@@ -320,12 +465,37 @@ public class ProjectManager {
      * Reloads a single project from its stored original source.
      */
     public ProjectEntry reload(String nameOrAlias) throws ProjectLoadException {
+        return reload(nameOrAlias, false);
+    }
+
+    /**
+     * Reloads a single project from its stored original source. With {@code lenient=true} a
+     * PARSE_ERROR (e.g. a broken intermediate state after a structural edit) does not abort the
+     * reload: the previous Spoon model is kept and only the text snapshot is refreshed from disk,
+     * so text-level edits (edit_line, lite splices) can continue repairing the source (N115).
+     */
+    public ProjectEntry reload(String nameOrAlias, boolean lenient) throws ProjectLoadException {
         ProjectEntry old = find(nameOrAlias);
         if (old == null) {
             throw new ProjectLoadException(ErrorType.NOT_FOUND,
                 "No project found with name or alias '" + nameOrAlias + "'. Call load_java_project first.");
         }
-        return load(old.originalSource(), old.alias(), null, old.delomboked(), old.editable(), includeTestsByProject.get(old.name()));
+        try {
+            return load(old.originalSource(), old.alias(), null, old.delomboked(), old.editable(), includeTestsByProject.get(old.name()));
+        } catch (ProjectLoadException e) {
+            if (lenient && ErrorType.PARSE_ERROR.name().equals(e.getType())) {
+                // Text-Snapshot UND Fingerprints frisch von der Platte, damit edit_line & Co.
+                // den kaputten Zwischenzustand weiter reparieren koennen (N115)
+                ProjectEntry refreshed = old.withFingerprints(
+                        de.jare.rewisp.util.ProjectBuildHelpers.buildFingerprints(old.projectDir()));
+                registry.put(refreshed);
+                rewriteState.refreshSnapshotFromDiskIfChanged(refreshed);
+                LOG.warn("Lenient reload of '{}': model rebuild failed ({}); kept the previous model "
+                        + "and refreshed the text snapshot from disk", nameOrAlias, e.getMessage());
+                return refreshed;
+            }
+            throw e;
+        }
     }
 
     /**
@@ -350,6 +520,8 @@ public class ProjectManager {
         if (entry != null) {
             rewriteState.remove(entry.name());
             includeTestsByProject.remove(entry.name());
+            lenientTestWarnings.remove(entry.name());
+            lenientLoadWarnings.remove(entry.name());
             buildContexts.invalidate(entry.name());
             cleanup(entry);
             LOG.info("Unloaded project '{}'", nameOrAlias);
@@ -699,5 +871,44 @@ public class ProjectManager {
      */
     public static Launcher createLauncher(Path projectDir, BuildDetector.BuildInfo buildInfo) {
         return ProjectBuildHelpers.createLauncher(projectDir, buildInfo);
+    }
+
+    /**
+     * N124 (lenient load): noclasspath-Launcher, der alle .java-Dateien der Main-Source-Roots
+     * einzeln als Input nimmt — abzueglich {@code excludeFiles}. So bleibt das Modell parsebar,
+     * obwohl einzelne Dateien Syntaxfehler haben.
+     */
+    private static Launcher createFilteredLauncher(Path sourceToAnalyze, BuildDetector.BuildInfo buildInfo,
+                                                   java.util.Set<Path> excludeFiles) throws java.io.IOException {
+        Launcher launcher = new Launcher();
+        launcher.getEnvironment().setNoClasspath(true);
+        launcher.getEnvironment().setAutoImports(true);
+        launcher.getEnvironment().setCommentEnabled(true);
+        ProjectBuildHelpers.applyJdkClasspath(launcher);
+        List<Path> srcDirs = buildInfo.type() == BuildDetector.BuildType.GRADLE
+                ? ProjectBuildHelpers.gradleSourceDirs(sourceToAnalyze)
+                : ProjectBuildHelpers.findSourceDirs(sourceToAnalyze, buildInfo);
+        int skipped = 0;
+        int total = 0;
+        for (Path dir : srcDirs) {
+            if (!Files.isDirectory(dir)) continue;
+            try (var walk = Files.walk(dir)) {
+                for (Path f : walk.filter(Files::isRegularFile)
+                        .filter(p -> p.toString().endsWith(".java")).toList()) {
+                    Path abs0 = f.toAbsolutePath().normalize();
+                    if (Files.exists(abs0)) abs0 = abs0.toRealPath(); // Short- vs. Long-Path angleichen
+                    final Path abs = abs0;
+                    total++;
+                    if (excludeFiles.stream().anyMatch(ex -> pathSuffixMatches(abs, ex))) {
+                        skipped++;
+                        continue;
+                    }
+                    launcher.addInputResource(abs.toString());
+                }
+            }
+        }
+        LOG.info("Lenient load: {} of {} source file(s) excluded from the Spoon model (parse errors): {}",
+                skipped, total, excludeFiles);
+        return launcher;
     }
 }

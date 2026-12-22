@@ -36,9 +36,9 @@ class RenameSymbolToolTest {
         RenameSymbolTool tool = new RenameSymbolTool(projectManager, editManager, RewriteTestSupport.newEngine());
         
         String description = tool.toolDescription();
-        assertTrue(description.contains("REWRITE"));
+        assertTrue(description.contains("jsonCasted Lite Parser"));
         assertTrue(description.contains("Rename a class"));
-        assertTrue(description.contains("OpenRewrite"));
+        assertTrue(description.contains("jsonCasted Lite Parser"));
     }
 
     @Test

@@ -9,7 +9,6 @@ import de.jare.rewisp.ProjectManager;
 import de.jare.rewisp.snapshot.SnapshotService;
 import de.jare.rewisp.snapshot.ContentHasher;
 import de.jare.rewisp.edit.EditManager;
-import de.jare.rewisp.rewrite.*;
 
 
 import org.junit.jupiter.api.BeforeEach;
@@ -19,7 +18,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -34,8 +32,6 @@ public abstract class AbstractIntegrationTestBase {
     protected ProjectManager projectManager;
     protected EditManager editManager;
     protected SnapshotService snapshotService;
-    protected RewriteEngine rewriteEngine;
-    protected RecipeRegistry recipeRegistry;
 
     private final Map<String, Path> loadedFixtures = new ConcurrentHashMap<>();
     private final ContentHasher hasher = new ContentHasher();
@@ -47,23 +43,6 @@ public abstract class AbstractIntegrationTestBase {
         editManager = new EditManager();
         snapshotService = new SnapshotService();
 
-        // RecipeRegistry initialisieren
-        recipeRegistry = new YamlRecipeRegistry();
-
-        // Standard-Recipe registrieren
-        recipeRegistry.register(new RecipeDefinition(
-                "rename-method",
-                "Rename Method",
-                "Renames all method invocations of a specified method",
-                "de.jare.rewisp.rewrite.recipes.RenameMethodRecipe",
-                Set.of("oldMethodName", "newMethodName"),
-                ChangeRisk.MEDIUM,
-                false,
-                true,
-                true
-        ));
-
-        rewriteEngine = new OpenRewriteEngineImpl(recipeRegistry);
 
         // EditManager mit ProjectManager verbinden
         projectManager.setEditManager(editManager);

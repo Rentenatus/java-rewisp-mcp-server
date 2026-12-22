@@ -48,8 +48,20 @@ public interface RewispDriver {
      */
     ReloadResult reloadProjects(String nameOrAlias, boolean expired);
 
+    /**
+     * Like {@link #reloadProjects(String, boolean)}, with {@code lenient=true} a project whose
+     * source currently does not parse is reloaded leniently (previous model kept, text snapshot
+     * refreshed from disk) and reported in {@link ReloadResult#warnings()} instead of failing (N115).
+     */
+    ReloadResult reloadProjects(String nameOrAlias, boolean expired, boolean lenient);
+
     /** Reload outcome: reloaded projects plus info about a discarded open transaction. */
-    record ReloadResult(List<ProjectInfo> projects, boolean transactionRolledBack, int discardedTxChanges) {}
+    record ReloadResult(List<ProjectInfo> projects, boolean transactionRolledBack, int discardedTxChanges,
+            List<String> warnings) {
+        public ReloadResult(List<ProjectInfo> projects, boolean transactionRolledBack, int discardedTxChanges) {
+            this(projects, transactionRolledBack, discardedTxChanges, List.of());
+        }
+    }
 
     /** Numbers and directories of a loaded project. */
     ProjectMetadata projectMetadata(String project);
@@ -127,6 +139,18 @@ public interface RewispDriver {
      *                         {@code NO_CHANGES}, {@code EDIT_BREAKS_COMPILATION}, ...
      */
     EditResult transformProject(TransformRequest request);
+
+    /**
+     * Merges generated artifacts into project files (three-way structured merge via REWRITE Lite,
+     * sidecar {@code .gen/<rel>.base}); transaction-aware: "theirs" is the effective content (disk +
+     * pending overlay), writes go through the TX layer with fingerprint precheck and D2 compile check.
+     * With {@code dryRun} nothing is written; the preview diff is returned.
+     *
+     * @throws RewispException {@code INVALID_PARAMS} (empty artifacts, unknown mode),
+     *                         {@code SECURITY_ERROR} (artifact path escapes the project),
+     *                         {@code EDIT_BREAKS_COMPILATION}, ...
+     */
+    GenMergeResult mergeGenerated(GenMergeRequest request);
 
 
     /**
@@ -268,6 +292,46 @@ public interface RewispDriver {
     SearchResult searchSource(String project, List<String> queries, boolean caseSensitive, int maxResults);
 
     /**
+     * Paged variant of {@link #searchSource(String, List, boolean, int)} with the uniform search
+     * envelope (searchId/offset/limit/total/hasMore/next) — see
+     * {@code docs/KONZEPT-search-pagination.md}. {@code limit} default 100, max 1000.
+     */
+    de.jare.rewisp.search.SearchSessions.Page<SearchHit> searchSourcePaged(String project,
+            List<String> queries, boolean caseSensitive, Integer limit, Integer offset,
+            String pathGlob, boolean wholeWord);
+
+    /** Paged variant of {@link #findReferences}. */
+    de.jare.rewisp.search.SearchSessions.Page<Reference> findReferencesPaged(String project,
+            String className, String memberName, String memberKind, List<String> parameterTypes,
+            Integer limit, Integer offset);
+
+    /** Paged variant of {@link #listClasses}. */
+    de.jare.rewisp.search.SearchSessions.Page<TypeSummary> listClassesPaged(String project,
+            String packageFilter, boolean recursive, boolean includeNested, Integer limit, Integer offset);
+
+    /**
+     * Continues a paginated search: replays the stored parameters deterministically at the
+     * session's next offset and returns the next page. Throws {@code SEARCH_SESSION_NOT_FOUND} /
+     * {@code SEARCH_SESSION_STALE} (project changed since creation — re-run the original search).
+     */
+    de.jare.rewisp.search.SearchSessions.Page<?> searchNext(String searchId, Integer limit);
+
+    /** Active search sessions of a project (for {@code search_list}). */
+    List<de.jare.rewisp.search.SearchSessions.SessionInfo> searchList(String project);
+
+    /** Discards a search session ({@code search_close}). */
+    boolean searchClose(String searchId);
+
+    /**
+     * Like {@link #searchSource(String, List, boolean, int)}, additionally with a glob filter on the
+     * project-relative path ({@code pathGlob}, e.g. {@code src/main/&#42;&#42;} or {@code &#42;&#42;/*Test.java};
+     * a pattern without {@code /} matches the file name only) and optional whole-word matching
+     * ({@code wholeWord}: occurrences at identifier boundaries only).
+     */
+    SearchResult searchSource(String project, List<String> queries, boolean caseSensitive, int maxResults,
+            String pathGlob, boolean wholeWord);
+
+    /**
      * Source text of the file containing a type, incl. fingerprint (for the optimistic locking of
      * {@code edit_line}).
      *
@@ -296,14 +360,26 @@ public interface RewispDriver {
      * @param expiry   optional expiry date (otherwise default lifetime)
      * @param delombok {@code true} (default): detect Lombok and delombok
      * @param editable {@code null}: default (editable); {@code false}: read-only
+     * @param lenient  {@code true}: a load that fails with PARSE_ERROR because of broken source
+     *                 files is retried without those files (excluded from the Spoon model, but
+     *                 present in the text snapshot — repairable via edit tools); a warning is
+     *                 stored per project (N124)
      */
     record LoadRequest(String source, String alias, Instant expiry, boolean delombok, Boolean editable,
-                       Boolean includeTests) {
+                       Boolean includeTests, boolean lenientTests, boolean lenient) {
         public LoadRequest(String source, String alias, Instant expiry, boolean delombok, Boolean editable) {
-            this(source, alias, expiry, delombok, editable, null);
+            this(source, alias, expiry, delombok, editable, null, false, false);
+        }
+        public LoadRequest(String source, String alias, Instant expiry, boolean delombok, Boolean editable,
+                           Boolean includeTests) {
+            this(source, alias, expiry, delombok, editable, includeTests, false, false);
+        }
+        public LoadRequest(String source, String alias, Instant expiry, boolean delombok, Boolean editable,
+                           Boolean includeTests, boolean lenientTests) {
+            this(source, alias, expiry, delombok, editable, includeTests, lenientTests, false);
         }
         public static LoadRequest of(String source) {
-            return new LoadRequest(source, null, null, true, null, null);
+            return new LoadRequest(source, null, null, true, null, null, false, false);
         }
     }
 
@@ -504,6 +580,33 @@ public interface RewispDriver {
         }
     }
 
+    /** One generated artifact of {@link #mergeGenerated}: path relative to the project root, content, mode. */
+    record GenArtifactSpec(String relativePath, String content, String mode) {
+        public GenArtifactSpec {
+            mode = mode == null || mode.isBlank() ? "MERGE" : mode;
+        }
+    }
+
+    /** Parameters of {@link #mergeGenerated}. */
+    record GenMergeRequest(String project, List<GenArtifactSpec> artifacts, boolean dryRun) {
+        public GenMergeRequest {
+            artifacts = artifacts == null ? List.of() : List.copyOf(artifacts);
+        }
+    }
+
+    /**
+     * Result of {@link #mergeGenerated}: per-file merge reports plus the usual preview/dry-run data.
+     */
+    record GenMergeResult(String project, de.jare.rewisp.rewrite.RewriteResult preview,
+            de.jare.rewisp.snapshot.ProjectSnapshot dryRunSnapshot, boolean dryRun,
+            List<FileMergeReport> files, int modulesDetected, int modulesLoaded) {
+
+        /** Per-file merge report (mirrors the jc {@code GenRunReport.FileReport} semantics). */
+        public record FileMergeReport(String relativePath, String status, String mode, List<String> conflicts,
+                boolean sidecarUpdated, String note) {
+        }
+    }
+
     /**
      * Parameter von {@link #replaceMethodBody}.
      *
@@ -554,7 +657,14 @@ public interface RewispDriver {
      * @param body       optional body without braces; for interfaces without body abstract, with body {@code default}
      */
     record AddMethodRequest(String project, String className, String methodName, String returnType,
-            String parameters, String modifiers, String body, List<String> imports, boolean dryRun) { }
+            String parameters, String modifiers, String body, List<String> imports, boolean dryRun,
+            boolean autoOverride) {
+        /** Legacy constructor: @Override wird automatisch gesetzt (default). */
+        public AddMethodRequest(String project, String className, String methodName, String returnType,
+                String parameters, String modifiers, String body, List<String> imports, boolean dryRun) {
+            this(project, className, methodName, returnType, parameters, modifiers, body, imports, dryRun, true);
+        }
+    }
 
     /**
      * Parameter von {@link #addField}.
@@ -563,7 +673,13 @@ public interface RewispDriver {
      * @param initializer optional initializer expression
      */
     record AddFieldRequest(String project, String className, String fieldName, String type, String modifiers,
-            String initializer, List<String> imports, boolean dryRun) { }
+            String initializer, List<String> imports, boolean dryRun, boolean validate) {
+        /** Legacy constructor: compile check stays enabled (default). */
+        public AddFieldRequest(String project, String className, String fieldName, String type, String modifiers,
+                String initializer, List<String> imports, boolean dryRun) {
+            this(project, className, fieldName, type, modifiers, initializer, imports, dryRun, true);
+        }
+    }
 
     /**
      * Parameter von {@link #addClass}.
@@ -637,7 +753,12 @@ public interface RewispDriver {
      * @param expectedFingerprint optional, for optimistic locking
      */
     record EditLineRequest(String project, String file, int lineNumber, String newContent,
-            String expectedFingerprint, boolean dryRun) { }
+            String expectedFingerprint, boolean dryRun, boolean validate) {
+        public EditLineRequest(String project, String file, int lineNumber, String newContent,
+                String expectedFingerprint, boolean dryRun) {
+            this(project, file, lineNumber, newContent, expectedFingerprint, dryRun, true);
+        }
+    }
 
     /**
      * Result of {@link #editLine}. {@code oldLine}/{@code newLine} are the line before and after the change

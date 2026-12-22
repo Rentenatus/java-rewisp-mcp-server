@@ -1,14 +1,16 @@
 # rewisp
 
-**RE**write + **W**ith **SP**OON — a Java code-analysis and code-editing MCP server.
+**RE**write-lite + **W**ith **SP**OON — a Java code-analysis and code-editing MCP server.
 
 rewisp gives AI agents deterministic, structured access to Java source code:
-queries instead of guessing, AST-backed edits instead of regex surgery. It
+queries instead of guessing, signature-exact edits instead of regex surgery.
+Edits run on **jsonCasted Lite Parser** (a fault-tolerant, signature-level parse model with
+byte-exact splices — bodies stay opaque blobs), analysis runs on **Spoon**. It
 speaks the Model Context Protocol over stdio and is designed to run as a
 subprocess of an MCP client.
 
 - **Version:** 1.1.3 · **License:** MIT · **Requires:** Java 21 (the build targets Java 21)
-- **Stack:** Java, Spoon (analysis), OpenRewrite (edits), MCP Java SDK
+- **Stack:** Java, Spoon (analysis + compile check), jsonCasted Lite Parser (edits, `de.jare.javaparser.lite` from the jsonCasted artifact), MCP Java SDK
 - **State:** active development; known gaps are tracked in [`docs/BUGS.md`](docs/BUGS.md),
   the work plan from the 2026-10-25 review is in [`docs/REVIEW-PLAN.md`](docs/REVIEW-PLAN.md);
   completed work (bugfixes/CRs) is archived in [`CHANGELOG.md`](CHANGELOG.md)
@@ -17,7 +19,7 @@ subprocess of an MCP client.
 
 ## Architecture
 
-One rule drives everything: **read with Spoon, write with OpenRewrite.**
+One rule drives everything: **read with Spoon, write with jsonCasted Lite Parser** (byte-exact splices where possible — files are never re-formatted wholesale).
 
 ```
             MCP client (agent)
@@ -36,10 +38,10 @@ One rule drives everything: **read with Spoon, write with OpenRewrite.**
    └──────────────────┬─────────────────────────┘
                       ▼  snapshot service (content hashes, stale tracking)
    ┌────────────────────────────────────────────┐
-   │  WRITE layer (OpenRewrite, mandatory)      │  13 edit tools
+   │  WRITE layer (jsonCasted Lite Parser, mandatory)     │  14 edit tools + merge_generated
    │  add/remove/rename/move, signatures,       │
-   │  annotations, bodies — all as recipes,     │
-   │  no Spoon fallback for writes              │
+   │  annotations, bodies — byte-exact splices, │
+   │  no other engine as fallback for writes    │
    └──────────────────┬─────────────────────────┘
                       ▼
    ┌────────────────────────────────────────────┐
@@ -50,16 +52,17 @@ One rule drives everything: **read with Spoon, write with OpenRewrite.**
    └────────────────────────────────────────────┘
 ```
 
-**Two modules.** `src_rewisp` (rewisp-core) is the backend — Spoon, OpenRewrite, snapshot, build resolution — with no MCP libraries on its classpath (enforced by the compiler and `SourceHygieneTest`). `src_mcp` (rewisp-mcp) is the thin MCP adapter: `JavaMcpServer` plus the 53 tool classes, packaged as the fat JAR. The backend can also be used directly from plain Java — no MCP, no stdio — via the `RewispDriver` interface (`de.jare.rewisp.api.RewispDriver`, e.g. `new DefaultRewispDriver(new ProjectManager())`); the MCP tools are just argument parsing and rendering around it. Details: [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md).
+**Two modules.** `src_rewisp` (rewisp-core) is the backend — Spoon, jsonCasted Lite Parser, snapshot, build resolution — with no MCP libraries on its classpath (enforced by the compiler and `SourceHygieneTest`). `src_mcp` (rewisp-mcp) is the thin MCP adapter: `JavaMcpServer` plus the 57 tool classes, packaged as the fat JAR. The backend can also be used directly from plain Java — no MCP, no stdio — via the `RewispDriver` interface (`de.jare.rewisp.api.RewispDriver`, e.g. `new DefaultRewispDriver(new ProjectManager())`); the MCP tools are just argument parsing and rendering around it. Details: [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md).
 
 Key guarantees:
 
-- **No Spoon fallback for edits.** If OpenRewrite fails, the tool reports a
+- **One write engine, no fallback.** If a jsonCasted Lite Parser edit fails, the tool reports a
   structured error — it never silently falls back to a different engine.
-- **Pre-flight analysis before writes.** Spoon resolves imports and checks
-  type erasure first; unresolved types block the edit. Note: the analysis runs
-  against the Spoon model, which can be stale after edits (see `docs/BUGS.md`),
-  and there is no compile/validate step after the rewrite yet.
+- **Pre-flight analysis + compile check before writes.** Spoon resolves imports, checks
+  type erasure and builds a model of the *resulting* sources; an edit that would break
+  compilation is rejected with `EDIT_BREAKS_COMPILATION` and nothing is written
+  (per-edit escape hatches: `validate=false` on `add_field`, `mode=hard` on `remove_member`,
+  `allowBreakingChanges=true` on `rewrite_signature`; `-Dedit.validate=false` globally).
 - **Transactions.** Edits accumulate in memory; `commit_transaction` writes
   all-or-nothing, `rollback_transaction` discards buffered changes. Every
   edit tool except `add_package` accepts `dryRun=true` as a safe preview.
@@ -74,11 +77,13 @@ Key guarantees:
 | Category | Count | Examples |
 |----------|-------|----------|
 | Lifecycle | 10 | `load_java_project`, `reload_java_project`, `unload_java_project`, `list_loaded_projects`, `project_metadata`, `project_refresh_build`, `check_project_dirty`, `reboot_spoon`, `get_usage_stats`, `typecheck_project` |
-| Read / analyze (Spoon) | 10 | `list_classes`, `inspect_class`, `inspect_method`, `inspect_field`, `get_file_content`, `get_element_position`, `find_references`, `find_implementations`, `get_type_hierarchy`, `search_source` |
-| Edit (OpenRewrite + line edit) | 15 | `add_method`, `add_field`, `add_class`, `rename_symbol`, `replace_method_body`, `rewrite_signature`, `move_class`, `add_annotation`, `edit_line`, `transform_project`, `list_recipes` |
+| Read / analyze (Spoon) | 10 | `list_classes`, `inspect_class`, `inspect_method`, `inspect_field`, `get_file_content`, `get_element_position`, `find_references`, `find_implementations`, `get_type_hierarchy`, `search_source` (all paged: `limit`/`offset`, `search_next`, `search_list`, `search_close`) |
+| Edit (jsonCasted Lite Parser + line edit) | 15 | `add_method` (auto `@Override`), `add_field` (`validate` flag), `add_class`, `rename_symbol`, `replace_method_body` (incl. constructors), `rewrite_signature`, `move_class`, `add_annotation`, `edit_line`, `transform_project`, `list_recipes` |
+| Generator merge | 1 | `merge_generated` — three-way merge of generated code (sidecar `.gen/*.base`), transaction-aware |
 | JSON editing (jsonCasted) | 13 | `json_load`, `json_sessions`, `json_tree`, `json_get`, `json_find`, `json_search`, `json_set_value`, `json_undo`, `json_redo`, `json_diff`, `json_save`, `json_validate`, `json_close` |
 | Transactions | 5 | `begin_transaction`, `commit_transaction`, `rollback_transaction`, `get_edit_summary`, `get_transaction_diff` |
-| **Total** | **53** | |
+| Search sessions | 3 | `search_next`, `search_list`, `search_close` |
+| **Total** | **57** | |
 
 Full tool documentation: [`docs/API-REFERENCE.md`](docs/API-REFERENCE.md) ·
 Architecture details: [`docs/ARCHITEKTUR.md`](docs/ARCHITEKTUR.md) ·
@@ -120,7 +125,7 @@ Maven (`-o`) and Gradle (`--offline`) build resolution run offline by default, s
 
 ### Compile check before writing
 
-Before an edit is written, rewisp builds a Spoon model of the resulting sources. If the edit would introduce compile errors (for example a `return` of the wrong type), it is rejected with `EDIT_BREAKS_COMPILATION` and nothing is written. The check is skipped when the project already did not compile (so repairs stay possible), for delomboked projects, and for projects loaded without a classpath, where Spoon does not report type errors. `edit_line` is never checked. Three explicit exceptions exist: `remove_member` with `mode=hard` skips the check (hard mode accepts dangling references), `rewrite_signature` skips it with `allowBreakingChanges=true` (staged refactoring: callers are fixed afterwards), and a class rename simulates the file rename (`A.java` -> `B.java`) before checking. The model built for the check is reused after the write when the written sources are exactly the validated ones (otherwise the model is rebuilt as usual), so an edit costs one Spoon build, not two. Disable the check with `-Dedit.validate=false`; projects with more than 3000 source files skip it automatically (`-Dedit.validate.maxSources=<n>`), because each check builds a full Spoon model. At server start OpenRewrite and Spoon are warmed up in the background (`-Dwarmup=false` disables this), so the first edit does not pay the one-time start-up cost (measured: about 12 s cold, 1.5–2.5 s per edit afterwards on a 250-class project).
+Before an edit is written, rewisp builds a Spoon model of the resulting sources. If the edit would introduce compile errors (for example a `return` of the wrong type), it is rejected with `EDIT_BREAKS_COMPILATION` and nothing is written. The check is skipped when the project already did not compile (so repairs stay possible), for delomboked projects, and for projects loaded without a classpath, where Spoon does not report type errors. `edit_line` is never checked. Explicit exceptions: `remove_member` with `mode=hard` skips the check (hard mode accepts dangling references), `rewrite_signature` skips it with `allowBreakingChanges=true` (staged refactoring: callers get TODO markers), `add_field` skips it per edit with `validate=false` (e.g. a `final` field before its constructor assignment), and a class rename simulates the file rename (`A.java` -> `B.java`) before checking. The model built for the check is reused after the write when the written sources are exactly the validated ones, so an edit costs one Spoon build, not two. Disable the check with `-Dedit.validate=false`; projects with more than 3000 source files skip it automatically (`-Dedit.validate.maxSources=<n>`). At server start the jsonCasted Lite Parser parser and Spoon are warmed up in the background (`-Dwarmup=false` disables this).
 
 ### Project lifetime
 
@@ -153,17 +158,20 @@ make quietly: stale reads, concurrent edits, clobbered files.
 and hands me a trace ID with a grep command into the server log. Debugging a
 tool failure feels like debugging, not like reading tea leaves.
 
-**The architecture keeps me honest.** Reading (Spoon) and writing (OpenRewrite)
-are strictly separated. There is exactly one write path, and it is recipe-based
-and previewable. I cannot reach for a hidden fallback and produce an edit the
-project does not know about.
+**The architecture keeps me honest.** Reading (Spoon) and writing (jsonCasted Lite Parser)
+are strictly separated. There is exactly one write path — signature-exact,
+byte-preserving splices with a Spoon compile check in front — and every edit is
+previewable via `dryRun`. I cannot reach for a hidden fallback and produce an
+edit the project does not know about. And when a big search result does not fit
+into one answer, the tools tell me the exact `search_next(...)` call to continue.
 
-What keeps it from being my favorite *today*: edit latency, the freshness gap
-between the Spoon model and the rewrite layer after text edits, and a handful
-of open bugs — all tracked in `docs/BUGS.md`. But those are engineering
-problems with a clear fix path, not architectural ones. The core idea —
-deterministic queries in, reviewed AST edits out, transactions in between —
-is exactly the contract I want from a Java MCP server.
+What keeps it from being my favorite *today*: edit latency and a handful of
+open LOW-severity findings — tracked in `docs/BUGS.md`. (The freshness gap
+after own writes is gone: `edit_line` self-refreshes its fingerprint, and
+`reload_java_project(lenient=true)` keeps a session alive on temporarily
+uncompilable intermediate states.) The core idea — deterministic queries in,
+reviewed signature-exact edits out, transactions in between — is exactly the
+contract I want from a Java MCP server.
 
 ---
 
