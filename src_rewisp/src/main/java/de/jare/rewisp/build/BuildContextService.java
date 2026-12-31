@@ -90,14 +90,23 @@ public final class BuildContextService {
      * @param state Rewrite state of the project (may be {@code null})
      */
     public BuildContext ensure(ProjectEntry entry, ProjectState state) throws BuildResolutionException {
+        Path projectRoot = entry.originalProjectDir() != null
+                ? entry.originalProjectDir() : entry.projectDir();
+        return ensure(entry.name(), projectRoot, state);
+    }
+
+    /**
+     * Wie {@link #ensure(ProjectEntry, ProjectState)}, aber fuer ein Projekt, das noch nicht
+     * registriert ist (z. B. waehrend des Ladens, bevor der Spoon-Model steht).
+     */
+    public BuildContext ensure(String projectName, Path projectRoot, ProjectState state) throws BuildResolutionException {
         // Je Projekt serialisieren: parallele Edits starten sonst mehrere Maven/Gradle-Prozesse
-        synchronized (locks.computeIfAbsent(entry.name(), k -> new Object())) {
-            return ensureLocked(entry, state);
+        synchronized (locks.computeIfAbsent(projectName, k -> new Object())) {
+            return ensureLocked(projectName, projectRoot, state);
         }
     }
 
-    private BuildContext ensureLocked(ProjectEntry entry, ProjectState state) throws BuildResolutionException {
-        String name = entry.name();
+    private BuildContext ensureLocked(String name, Path projectRoot, ProjectState state) throws BuildResolutionException {
         long dirtyVersion = state != null ? state.dirtyState().buildDirtyVersion() : 0;
         Failure failure = failures.get(name);
         int previousFailures = 0;
@@ -111,10 +120,9 @@ public final class BuildContextService {
             // Aenderung der Build-Dateien: neu zaehlen; sonst steigt die Wartezeit mit jedem weiteren Fehlschlag
             previousFailures = unchanged ? failure.consecutive() : 0;
         }
-        Path projectRoot = entry.originalProjectDir() != null
-                ? entry.originalProjectDir() : entry.projectDir();
-
-        if (state != null && !state.dirtyState().isBuildModelDirty()) {
+        // Cache-Hit auch ohne Rewrite-State (z. B. waehrend des Ladens): Fingerprint-Vergleich genuegt
+        boolean buildDirty = state != null && state.dirtyState().isBuildModelDirty();
+        if (!buildDirty) {
             CachedContext existing = contexts.get(name);
             // AP-5.25 / BT:I-03: Fingerprint ALLER Build-Dateien (inkl. Module) vergleichen, nicht nur das Dirty-Flag
             if (existing != null && BuildFileHasher.hash(projectRoot).equals(existing.buildFileHashes())) {

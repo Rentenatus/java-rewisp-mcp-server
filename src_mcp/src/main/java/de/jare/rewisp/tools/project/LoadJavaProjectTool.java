@@ -85,7 +85,13 @@ public class LoadJavaProjectTool implements McpTool {
     @Override
     public McpServerFeatures.SyncToolSpecification build() {
         McpSchema.Tool toolDef = McpSchema.Tool.builder("load_java_project")
-                .description("[PROJECT] Loads a Java project for analysis. Accepts a Git URL, local path, file:// URI, or archive (.zip/.tar.gz).")
+                .description("[PROJECT] Loads a Java project for analysis. Accepts a Git URL, local path, file:// URI, or archive (.zip/.tar.gz). "
+                        + "For Maven/Gradle projects the compile classpath is resolved automatically (Maven: help:effective-pom + "
+                        + "dependency:build-classpath): dependency JARs are taken from the local Maven repository (~/.m2/repository), "
+                        + "offline by default (mvn -o) — start the server with -Dbuild.networkAccess=true to allow downloading missing "
+                        + "artifacts. The resolved classpath puts dependency types (imports, supertypes, reference targets) into the "
+                        + "Spoon model; use project_refresh_build to re-resolve after pom changes, project_metadata / usage_stats to "
+                        + "inspect the build state. JAR sources are always read-only (editable=false).")
                 .inputSchema(Map.of(
                         "type", "object",
                         "properties", Map.of(

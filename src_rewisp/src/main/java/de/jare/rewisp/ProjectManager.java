@@ -404,8 +404,21 @@ public class ProjectManager {
                     LOG.info("includeTests: test source root {}", testDir);
                 }
             }
-            // Bei Reload bewusst ohne den alten Build-Kontext (er wird mit dem alten Eintrag verworfen)
-            ProjectBuildHelpers.enrichClasspathFromBuild(launcher, old == null ? buildContexts.cached(name) : null);
+            // Build-Kontext aufloesen (Cache, sonst frische Resolution via mvn/gradle) und auf den
+            // Spoon-Classpath legen: Dependency-JARs (z. B. jme3 aus ~/.m2) stehen dann als Shadow-Types
+            // im Modell. Schlaegt die Resolution fehl (z. B. offline ohne gecachte Plugins), laden wir
+            // trotzdem ohne Build-Classpath (Negativ-Cache verhindert teure Wiederholungen).
+            BuildContext buildCtx = buildContexts.cached(name);
+            if (buildCtx == null && (buildInfo.type() == BuildDetector.BuildType.MAVEN
+                    || buildInfo.type() == BuildDetector.BuildType.GRADLE)) {
+                try {
+                    buildCtx = buildContexts.ensure(name, projectDir, rewriteState.state(name));
+                } catch (BuildResolutionException e) {
+                    LOG.warn("Build resolution for '{}' failed ({}); loading without build classpath",
+                            name, e.getMessage());
+                }
+            }
+            ProjectBuildHelpers.enrichClasspathFromBuild(launcher, buildCtx);
             ProjectBuildHelpers.applySourceEncoding(launcher, sourceToAnalyze);
             CtModel model = launcher.buildModel();
             List<Path> spoonSourceDirs = SpoonModelService.sourceRootsOf(model);
@@ -428,7 +441,7 @@ public class ProjectManager {
             if (old != null) {
                 registry.removeByName(name);
                 rewriteState.remove(name);
-                buildContexts.invalidate(name);
+                // buildContexts NICHT invalidieren: der beim Laden frisch aufgeloeste Kontext bleibt gecacht
                 cleanupReplaced(old, entry);
                 LOG.info("Replaced previously loaded project '{}'", name);
                 if (workspaceRegistry != null) {

@@ -683,8 +683,29 @@ public class DefaultRewispDriver implements RewispDriver {
         try {
             return TypeLookup.require(entry.model(), className, messagePrefix);
         } catch (TypeNotFoundException e) {
+            // Fallback: Shadow-Type aus dem Build-Classpath (Dependency-JARs, z. B. jme3 aus ~/.m2),
+            // sofern der Launcher nicht im NoClasspath-Modus laeuft
+            CtType<?> shadow = shadowType(entry, e.typeName());
+            if (shadow != null) {
+                return shadow;
+            }
             throw new RewispException(ErrorType.TYPE_NOT_FOUND, e.getMessage(),
                     Map.of("className", e.typeName()));
+        }
+    }
+
+    /** Shadow-CtType fuer eine Klasse auf dem Classpath (Dependency-JAR), oder {@code null}. */
+    private static CtType<?> shadowType(ProjectEntry entry, String className) {
+        try {
+            if (entry.launcher() == null || entry.launcher().getEnvironment().getNoClasspath()) {
+                return null;
+            }
+            // Type().get(String) liefert nur Modell-Typen; Shadow-Types kommen ueber getTypeDeclaration()
+            CtType<?> t = entry.launcher().getFactory().Type()
+                    .createReference(className.trim().replace('$', '.')).getTypeDeclaration();
+            return t != null && t.isShadow() ? t : null;
+        } catch (Exception ex) {
+            return null;
         }
     }
 
